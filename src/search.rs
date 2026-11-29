@@ -2048,7 +2048,6 @@ pub fn search_c960<const C960: bool>(
             let would_lmp_prune = scouting
                 && excluded_move == 0
                 && depth <= LMP_MAX_DEPTH
-                && !current_is_end_game
                 && next_legal
                     > if improving {
                         LMP_MOVE_THRESHOLDS[depth as usize]
@@ -2123,14 +2122,13 @@ pub fn search_c960<const C960: bool>(
 
             // Late Move Pruning (LMP): skip late quiet moves at shallow depths
             // More aggressive than LMR - completely skips the move instead of reducing
-            // Don't prune in endgames (every move matters) or near mate scores
+            // NET round 8 LMPE: applies at every material level, endgames included
             if scouting
                 && excluded_move == 0
                 && depth <= LMP_MAX_DEPTH
                 && !in_check
                 && !is_tactical
                 && !is_promotion
-                && !current_is_end_game
                 && legal_move_count
                     > if improving {
                         LMP_MOVE_THRESHOLDS[depth as usize]
