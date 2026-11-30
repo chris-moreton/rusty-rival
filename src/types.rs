@@ -474,7 +474,7 @@ pub struct SearchHandle {
     pub pondering: Arc<AtomicBool>,
     pub ponder_soft_ms: Arc<AtomicU64>,
     pub ponder_hard_ms: Arc<AtomicU64>,
-    pub handles: Vec<JoinHandle<Option<Box<SearchState>>>>,
+    pub handles: Vec<JoinHandle<Option<WorkerResult>>>,
 }
 
 impl SearchHandle {
@@ -491,21 +491,70 @@ impl SearchHandle {
     pub fn stop_and_wait(self, master: &mut SearchState) {
         set_stop(&self.stop, true);
         for handle in self.handles {
-            match handle.join() {
-                // Only thread 0 returns Some, so at most one absorb happens.
-                Ok(Some(mut learned)) => master.absorb_learned_tables(&mut learned),
-                // Helper thread, or thread 0 panicked and took the fallback
-                // path: it contributes nothing and the master keeps what it
-                // had. A panicking search must not corrupt learned state.
-                Ok(None) => {}
-                Err(_) => {}
+            let buffers = match handle.join() {
+                Ok(Some(WorkerResult::Main(mut learned))) => {
+                    master.absorb_learned_tables(&mut learned);
+                    WorkerBuffers::take(*learned)
+                }
+                Ok(Some(WorkerResult::Helper(buffers))) => buffers,
+                // A panicked search returns neither learned state nor storage.
+                _ => continue,
+            };
+            if master.worker_buffers.len() < master.worker_buffer_limit {
+                master.worker_buffers.push(buffers);
             }
         }
     }
 }
 
+/// The main worker alone returns learning. Helpers return private storage.
+pub enum WorkerResult {
+    Main(Box<SearchState>),
+    Helper(WorkerBuffers),
+}
+
+/// Owned allocation capacity only. No TT, network, position history, clock or
+/// stop flag is retained by this pool. Each box is overwritten before reuse.
+#[derive(Debug)]
+pub struct WorkerBuffers {
+    counter: Box<[[[[i16; 64]; 6]; 64]; 12]>,
+    followup: Box<[[[[i16; 64]; 6]; 64]; 6]>,
+    correction: Box<[[i16; CORRECTION_HISTORY_SIZE]; 2]>,
+    history: Box<[[[HistoryScore; 64]; 64]; 12]>,
+    accumulators: Vec<nnue::Accumulator>,
+    pieces: Vec<[Pieces; 2]>,
+    computed: Vec<bool>,
+}
+
+impl WorkerBuffers {
+    pub(crate) fn take(state: SearchState) -> Self {
+        Self {
+            counter: state.countermove_history,
+            followup: state.followup_history,
+            correction: state.correction_history,
+            history: state.history_moves,
+            accumulators: state.nnue_accumulators,
+            pieces: state.nnue_pieces,
+            computed: state.nnue_computed,
+        }
+    }
+
+    fn copy_from_master(&mut self, master: &SearchState) {
+        self.counter.copy_from_slice(&master.countermove_history[..]);
+        self.followup.copy_from_slice(&master.followup_history[..]);
+        self.correction.copy_from_slice(&master.correction_history[..]);
+        self.history.copy_from_slice(&master.history_moves[..]);
+        // Only the UCI worker path reuses these stacks. ID computes its root
+        // accumulator and pieces; each subsequent make sets that ply's pieces
+        // and invalidates its accumulator before evaluation can read it.
+        self.computed.fill(false);
+    }
+}
+
 #[derive(Debug)]
 pub struct SearchState {
+    worker_buffers: Vec<WorkerBuffers>,
+    worker_buffer_limit: usize,
     pub current_best: PathScore,
     /// Completed root fail-high selected when its wider retry was interrupted.
     /// Kept separate so current_best and last_completed_depth remain exact
@@ -738,7 +787,37 @@ impl SearchState {
 
 impl Clone for SearchState {
     fn clone(&self) -> Self {
+        self.clone_using(None)
+    }
+}
+
+impl SearchState {
+    pub(crate) fn limit_worker_buffers(&mut self, n: usize) {
+        self.worker_buffer_limit = n;
+        self.worker_buffers.truncate(n);
+    }
+
+    pub(crate) fn clone_for_uci_worker(&mut self) -> Self {
+        let mut buffers = self.worker_buffers.pop();
+        if let Some(storage) = &mut buffers {
+            storage.copy_from_master(self);
+        }
+        self.clone_using(buffers)
+    }
+
+    fn clone_using(&self, storage: Option<WorkerBuffers>) -> Self {
+        let storage = storage.unwrap_or_else(|| WorkerBuffers {
+            counter: self.countermove_history.clone(),
+            followup: self.followup_history.clone(),
+            correction: self.correction_history.clone(),
+            history: self.history_moves.clone(),
+            accumulators: self.nnue_accumulators.clone(),
+            pieces: self.nnue_pieces.clone(),
+            computed: self.nnue_computed.clone(),
+        });
         SearchState {
+            worker_buffers: Vec::new(),
+            worker_buffer_limit: 0,
             current_best: self.current_best.clone(),
             interrupted_best: self.interrupted_best.clone(),
             root_moves: self.root_moves.clone(),
@@ -752,13 +831,13 @@ impl Clone for SearchState {
             killer_moves: self.killer_moves,
             mate_killer: self.mate_killer,
             countermoves: self.countermoves,
-            countermove_history: self.countermove_history.clone(),
-            followup_history: self.followup_history.clone(),
+            countermove_history: storage.counter,
+            followup_history: storage.followup,
             capture_history: self.capture_history,
             ply_move: self.ply_move,
             eval_stack: self.eval_stack,
-            correction_history: self.correction_history.clone(),
-            history_moves: self.history_moves.clone(),
+            correction_history: storage.correction,
+            history_moves: storage.history,
             nodes: self.nodes,
             nodes_limit: self.nodes_limit,
             show_info: self.show_info,
@@ -833,9 +912,9 @@ impl Clone for SearchState {
             eval_noise: self.eval_noise,
             use_nnue: self.use_nnue,
             nnue_network: self.nnue_network.clone(),
-            nnue_accumulators: self.nnue_accumulators.clone(),
-            nnue_pieces: self.nnue_pieces.clone(),
-            nnue_computed: self.nnue_computed.clone(),
+            nnue_accumulators: storage.accumulators,
+            nnue_pieces: storage.pieces,
+            nnue_computed: storage.computed,
             // Scratch buffers hold no state between nodes; each clone owns fresh ones
             node_scratch: NodeScratch::new(),
             nnue_ply: self.nnue_ply,
@@ -920,6 +999,8 @@ impl Default for NodeScratch {
 
 pub fn default_search_state() -> SearchState {
     SearchState {
+        worker_buffers: Vec::new(),
+        worker_buffer_limit: 0,
         current_best: (PV::new(), 0),
         interrupted_best: None,
         root_moves: vec![],
@@ -1315,5 +1396,55 @@ mod combined_probe_tests {
         table.clear();
         assert!(table.probe_with_meta(0, lock).0.is_none());
         assert_eq!(table.probe_with_meta(0, lock).1, (0, 0, false));
+    }
+}
+
+#[cfg(test)]
+mod worker_buffer_tests {
+    use super::*;
+
+    #[test]
+    fn recycled_storage_observes_only_the_new_master() {
+        let mut master = default_search_state();
+        master.limit_worker_buffers(2);
+        let mut old = master.clone_for_uci_worker();
+        old.history_moves[1][2][3] = 55;
+        old.countermove_history[1][2][3][4] = 66;
+        old.followup_history[1][2][3][4] = 77;
+        old.correction_history[1][2] = 88;
+        old.nnue_accumulators[2].white[0] = 999;
+        old.nnue_computed.fill(true);
+        let history_ptr = old.history_moves.as_ptr();
+        let nnue_ptr = old.nnue_accumulators.as_ptr();
+        master.worker_buffers.push(WorkerBuffers::take(old));
+
+        master.hash_table = Arc::new(SharedHashTable::new_with_entries(4096));
+        master.correction_history[1][2] = -7;
+        master.history_moves[1][2][3] = 11;
+        master.thread_id = 23;
+        let new = master.clone_for_uci_worker();
+        assert_eq!(new.history_moves.as_ptr(), history_ptr);
+        assert_eq!(new.nnue_accumulators.as_ptr(), nnue_ptr);
+        assert_eq!(new.history_moves[1][2][3], 11);
+        assert_eq!(new.correction_history[1][2], -7);
+        assert_eq!(new.countermove_history[1][2][3][4], 0);
+        assert_eq!(new.followup_history[1][2][3][4], 0);
+        assert!(new.nnue_computed.iter().all(|&computed| !computed));
+        assert!(Arc::ptr_eq(&master.hash_table, &new.hash_table));
+        assert_eq!(new.thread_id, 23);
+        assert!(new.worker_buffers.is_empty());
+        assert!(master.worker_buffers.is_empty());
+    }
+
+    #[test]
+    fn reducing_threads_discards_excess_storage_and_clones_never_inherit_the_pool() {
+        let mut master = default_search_state();
+        let one = WorkerBuffers::take(master.clone());
+        let two = WorkerBuffers::take(master.clone());
+        master.worker_buffers.extend([one, two]);
+        master.limit_worker_buffers(1);
+        assert_eq!(master.worker_buffers.len(), 1);
+        assert!(master.clone().worker_buffers.is_empty());
+        assert_eq!(master.worker_buffers.len(), 1);
     }
 }

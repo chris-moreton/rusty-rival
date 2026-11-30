@@ -25,6 +25,7 @@ use crate::datagen::cmd_datagen;
 use crate::perft::perft;
 use crate::search::{clear_countermoves, clear_history_table, clear_killers, iterative_deepening};
 use crate::types::{set_stop, Move, Position, SearchHandle, SearchState, SharedHashTable, StopReason, UciState, BLACK, WHITE};
+use crate::types::{WorkerBuffers, WorkerResult};
 use crate::uci_bench::cmd_benchmark;
 use crate::utils::hydrate_move_from_algebraic_move;
 
@@ -717,11 +718,12 @@ fn cmd_go(
     let ponder_hard_ms = Arc::new(AtomicU64::new(ponder_hard));
 
     let num_threads = uci_state.threads;
+    search_state.limit_worker_buffers(num_threads);
     let mut handles = Vec::with_capacity(num_threads);
 
     for thread_id in 0..num_threads {
         // Clone search_state for each thread, sharing hash tables and stop flag
-        let mut thread_search_state = search_state.clone();
+        let mut thread_search_state = search_state.clone_for_uci_worker();
         thread_search_state.nodes = 0;
         thread_search_state.synced_nodes = 0;
         thread_search_state.sel_depth = 0;
@@ -795,7 +797,7 @@ fn cmd_go(
 
         let handle = thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
-            .spawn(move || -> Option<Box<SearchState>> {
+            .spawn(move || -> Option<WorkerResult> {
                 // A new thread has the default notation: give it the option
                 // (iterative_deepening refreshes the rook squares itself)
                 set_uci_notation(chess960, thread_position.castle_rook_squares());
@@ -813,7 +815,7 @@ fn cmd_go(
                             // site can move them into the master (NET-372).
                             // Boxed: SearchState is large and this must not be
                             // returned on the stack.
-                            Some(Box::new(ss))
+                            Some(WorkerResult::Main(Box::new(ss)))
                         }
                         Err(_) => {
                             println!("bestmove {}", thread_fallback);
@@ -823,15 +825,9 @@ fn cmd_go(
                         }
                     }
                 } else {
-                    // Helper threads never write back. That gives ONE
-                    // authoritative writer and stops helper histories being
-                    // mixed together - it does NOT make the merged result
-                    // independent of the thread count. Helpers share and mutate
-                    // the TT while thread 0 searches, so thread 0's tree, and
-                    // therefore its learned tables, still depend on how many
-                    // helpers there are, how they are scheduled, and how
-                    // quickly they observe the stop flag.
-                    None
+                    // Helper learning is never absorbed. Return only allocation
+                    // capacity; the next owner overwrites it from the master.
+                    result.ok().map(|(_, ss)| WorkerResult::Helper(WorkerBuffers::take(ss)))
                 }
             })
             .expect("Failed to spawn search thread");
@@ -1093,6 +1089,7 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                     match parts[4].parse::<usize>() {
                         Ok(threads) if (1..=256).contains(&threads) => {
                             uci_state.threads = threads;
+                            search_state.limit_worker_buffers(threads);
                             Right(None)
                         }
                         _ => Left("Threads must be between 1 and 256".parse().unwrap()),
