@@ -266,9 +266,11 @@ pub const LMR_DIVISOR_X1000: u32 = 2500; // 2.5
 pub const LMR_TABLE_MIN_DEPTH: usize = 3;
 pub const LMR_TABLE_MIN_MOVES: usize = 2;
 
-pub const LMR_TABLE: [[u8; 64]; 64] = generate_lmr_table();
+pub const LMR_TABLE: [[u8; 64]; 64] = generate_lmr_table(LMR_BASE_X1000, LMR_DIVISOR_X1000);
 
-const fn generate_lmr_table() -> [[u8; 64]; 64] {
+// Takes the two schedule inputs as arguments so the `tune` feature can rebuild
+// the table at run time with other values.
+pub const fn generate_lmr_table(base_x1000: u32, divisor_x1000: u32) -> [[u8; 64]; 64] {
     let mut table = [[0u8; 64]; 64];
     let mut depth = 0usize;
     while depth < 64 {
@@ -279,7 +281,7 @@ const fn generate_lmr_table() -> [[u8; 64]; 64] {
                 // LN_TABLE holds ln(x) * 1000, so the product is scaled by 1e6.
                 let ln_d = LN_TABLE[depth];
                 let ln_m = LN_TABLE[move_count];
-                let reduction = (LMR_BASE_X1000 + (ln_d * ln_m) / LMR_DIVISOR_X1000) / 1000;
+                let reduction = (base_x1000 + (ln_d * ln_m) / divisor_x1000) / 1000;
                 table[depth][move_count] = reduction as u8;
             }
             move_count += 1;
@@ -294,7 +296,14 @@ const fn generate_lmr_table() -> [[u8; 64]; 64] {
 pub fn lmr_reduction(depth: u8, move_count: u8) -> u8 {
     let d = (depth as usize).min(63);
     let m = (move_count as usize).min(63);
-    LMR_TABLE[d][m]
+    #[cfg(feature = "tune")]
+    {
+        crate::tune::lmr_table_entry(d, m)
+    }
+    #[cfg(not(feature = "tune"))]
+    {
+        LMR_TABLE[d][m]
+    }
 }
 
 /// Generate a mobility bonus table using logarithmic curve: f(x) = base + scale/100 * ln(1+x)

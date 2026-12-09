@@ -1,5 +1,5 @@
 use crate::bitboards::{bit, epsbit, KING_MOVES_BITBOARDS, PAWN_MOVES_CAPTURE, RANK_2_BITS, RANK_7_BITS};
-use crate::engine_constants::{DELTA_MARGIN, PAWN_VALUE_AVERAGE, QUEEN_VALUE_AVERAGE};
+use crate::engine_constants::{PAWN_VALUE_AVERAGE, QUEEN_VALUE_AVERAGE};
 use crate::evaluate::evaluate_position;
 use crate::move_constants::{
     PIECE_MASK_BISHOP, PIECE_MASK_FULL, PIECE_MASK_KING, PIECE_MASK_PAWN, PIECE_MASK_QUEEN, PIECE_MASK_ROOK, PROMOTION_FULL_MOVE_MASK,
@@ -11,6 +11,7 @@ use crate::moves::{
 };
 use crate::search::MATE_SCORE;
 use crate::see::{captured_piece_value_see, see_is_certainly_non_negative, static_exchange_evaluation_with_value};
+use crate::tune;
 use crate::types::{
     is_stopped, pv_single, set_stop, take_pooled, Bitboard, Move, MoveList, PathScore, Pieces, Position, Score, SearchState, Square,
     Window, BLACK, WHITE,
@@ -246,7 +247,7 @@ pub fn quiesce_c960<const C960: bool>(
         if !in_check && !is_promotion {
             // Delta pruning: if capturing this piece can't possibly raise
             // alpha, skip it
-            if eval + see_value + DELTA_MARGIN < alpha {
+            if eval + see_value + tune::DELTA_MARGIN() < alpha {
                 continue;
             }
 

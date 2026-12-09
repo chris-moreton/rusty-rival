@@ -1,10 +1,6 @@
 use crate::bitboards::{bit, BLACK_PASSED_PAWN_MASK, WHITE_PASSED_PAWN_MASK};
-use crate::engine_constants::{
-    BISHOP_VALUE_AVERAGE, CAPTURE_HISTORY_DIVISOR, COUNTERMOVE_HISTORY_DIVISOR, FOLLOWUP_HISTORY_DIVISOR, HISTORY_DIVISOR,
-    KNIGHT_VALUE_AVERAGE, MOVE_SCORE_COUNTERMOVE, MOVE_SCORE_DISTANT_KILLER_1, MOVE_SCORE_DISTANT_KILLER_2, MOVE_SCORE_KILLER_1,
-    MOVE_SCORE_KILLER_2, MOVE_SCORE_MATE_KILLER, MOVE_SCORE_PAWN_PUSH_6TH, MOVE_SCORE_PAWN_PUSH_7TH, PAWN_VALUE_AVERAGE,
-    QUEEN_VALUE_AVERAGE, ROOK_VALUE_AVERAGE,
-};
+use crate::engine_constants::{BISHOP_VALUE_AVERAGE, KNIGHT_VALUE_AVERAGE, PAWN_VALUE_AVERAGE, QUEEN_VALUE_AVERAGE, ROOK_VALUE_AVERAGE};
+use crate::tune;
 
 use crate::move_constants::{
     PIECE_MASK_BISHOP, PIECE_MASK_FULL, PIECE_MASK_KING, PIECE_MASK_KNIGHT, PIECE_MASK_PAWN, PIECE_MASK_QUEEN, PIECE_MASK_ROOK,
@@ -104,19 +100,19 @@ pub fn score_move_with_see(position: &Position, m: Move, search_state: &SearchSt
     } else if m & PIECE_MASK_FULL == PIECE_MASK_PAWN && to_square == position.en_passant_square {
         GOOD_CAPTURE_START + PAWN_VALUE_AVERAGE + PAWN_ATTACKER_BONUS
     } else if m == search_state.mate_killer[ply] {
-        MOVE_SCORE_MATE_KILLER
+        tune::MOVE_SCORE_MATE_KILLER()
     } else {
         let killer_moves = &search_state.killer_moves[ply];
         if m == killer_moves[0] {
-            MOVE_SCORE_KILLER_1
+            tune::MOVE_SCORE_KILLER_1()
         } else if m == killer_moves[1] {
-            MOVE_SCORE_KILLER_2
+            tune::MOVE_SCORE_KILLER_2()
         } else if ply > 2 {
             let killer_moves = &search_state.killer_moves[ply - 2];
             if m == killer_moves[0] {
-                MOVE_SCORE_DISTANT_KILLER_1
+                tune::MOVE_SCORE_DISTANT_KILLER_1()
             } else if m == killer_moves[1] {
-                MOVE_SCORE_DISTANT_KILLER_2
+                tune::MOVE_SCORE_DISTANT_KILLER_2()
             } else {
                 countermove_score_cached(position, ply, m, curr_piece, curr_to, search_state)
             }
@@ -128,19 +124,19 @@ pub fn score_move_with_see(position: &Position, m: Move, search_state: &SearchSt
     let pawn_push_score = if m & PIECE_MASK_FULL == PIECE_MASK_PAWN {
         // Use to_square from line 74 - no need to recompute
         if to_square >= 48 || to_square <= 15 {
-            MOVE_SCORE_PAWN_PUSH_7TH
+            tune::MOVE_SCORE_PAWN_PUSH_7TH()
         } else if mover == WHITE {
             if (40..=47).contains(&to_square)
                 && position.pieces[BLACK as usize].pawn_bitboard & WHITE_PASSED_PAWN_MASK[to_square as usize] == 0
             {
-                MOVE_SCORE_PAWN_PUSH_6TH
+                tune::MOVE_SCORE_PAWN_PUSH_6TH()
             } else {
                 0
             }
         } else if (16..=23).contains(&to_square)
             && position.pieces[WHITE as usize].pawn_bitboard & BLACK_PASSED_PAWN_MASK[to_square as usize] == 0
         {
-            MOVE_SCORE_PAWN_PUSH_6TH
+            tune::MOVE_SCORE_PAWN_PUSH_6TH()
         } else {
             0
         }
@@ -160,13 +156,13 @@ pub fn score_move_with_see(position: &Position, m: Move, search_state: &SearchSt
 #[inline(always)]
 pub fn history_score(position: &Position, m: Move, search_state: &SearchState, to_square: Square) -> Score {
     let history = search_state.history_moves[piece_index_12(position, m)][from_square_part(m) as usize][to_square as usize];
-    (history as i32 / HISTORY_DIVISOR) as Score
+    (history as i32 / tune::HISTORY_DIVISOR()) as Score
 }
 
 #[inline(always)]
 fn history_score_cached(search_state: &SearchState, piece_index: usize, from_sq: usize, to_sq: usize) -> Score {
     let history = search_state.history_moves[piece_index][from_sq][to_sq];
-    (history as i32 / HISTORY_DIVISOR) as Score
+    (history as i32 / tune::HISTORY_DIVISOR()) as Score
 }
 
 /// Follow-up history: bonus based on what worked after our move 2 plies ago
@@ -184,7 +180,7 @@ fn followup_history_score_cached(ply: usize, curr_piece: usize, curr_to: usize, 
     let our_prev_to = to_square_part(our_prev_move) as usize;
 
     let history = search_state.followup_history[our_prev_piece][our_prev_to][curr_piece][curr_to];
-    (history as i32 / FOLLOWUP_HISTORY_DIVISOR) as Score
+    (history as i32 / tune::FOLLOWUP_HISTORY_DIVISOR()) as Score
 }
 
 /// Capture history: bonus based on how well this capture has performed historically
@@ -193,7 +189,7 @@ fn followup_history_score_cached(ply: usize, curr_piece: usize, curr_to: usize, 
 fn capture_history_score_cached(attacker: usize, to_square: Square, enemy: &Pieces, search_state: &SearchState) -> Score {
     let victim = victim_piece_index(to_square, enemy);
     let history = search_state.capture_history[attacker][victim][to_square as usize];
-    (history as i32 / CAPTURE_HISTORY_DIVISOR) as Score
+    (history as i32 / tune::CAPTURE_HISTORY_DIVISOR()) as Score
 }
 
 /// Get the piece type index (0-5) of the victim at the given square
@@ -263,14 +259,14 @@ fn countermove_score_cached(
 
     // Bonus for being THE countermove
     let exact_bonus = if search_state.countermoves[prev_piece][prev_to] == m {
-        MOVE_SCORE_COUNTERMOVE
+        tune::MOVE_SCORE_COUNTERMOVE()
     } else {
         0
     };
 
     // Countermove history bonus: how well does this move work against the previous move?
     let history = search_state.countermove_history[prev_piece][prev_to][curr_piece][curr_to];
-    let history_bonus = (history as i32 / COUNTERMOVE_HISTORY_DIVISOR) as Score;
+    let history_bonus = (history as i32 / tune::COUNTERMOVE_HISTORY_DIVISOR()) as Score;
 
     exact_bonus + history_bonus
 }

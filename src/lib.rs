@@ -20,6 +20,7 @@ pub mod quiesce;
 pub mod search;
 pub mod see;
 pub mod tablebase;
+pub mod tune;
 pub mod types;
 pub mod uci;
 pub mod uci_bench;

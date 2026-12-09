@@ -990,6 +990,18 @@ fn calc_from_colour_times(uci_state: &mut UciState, millis: u64, inc_millis: u64
     }
 }
 
+/// The `T_*` spin options of the `tune` feature; empty in production builds.
+fn tune_uci_options() -> String {
+    #[cfg(feature = "tune")]
+    {
+        crate::tune::uci_options()
+    }
+    #[cfg(not(feature = "tune"))]
+    {
+        String::new()
+    }
+}
+
 fn cmd_uci() -> Either<String, Option<String>> {
     Right(Some(format!(
         "id name Rusty Rival {}
@@ -1006,9 +1018,10 @@ option name Ponder type check default false
 option name Move Overhead type spin default 10 min 0 max 5000
 option name UCI_ShowWDL type check default false
 option name UCI_Chess960 type check default false
-uciok",
+{}uciok",
         env!("CARGO_PKG_VERSION"),
-        HASH_SIZE_MB
+        HASH_SIZE_MB,
+        tune_uci_options()
     )))
 }
 
@@ -1162,6 +1175,22 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                     set_uci_notation(on, get_position(uci_state.fen.trim()).castle_rook_squares());
                 }
                 Right(None)
+            }
+            // Tunable search parameters (feature `tune`): the value is clamped
+            // to the advertised range
+            #[cfg(feature = "tune")]
+            name if name.starts_with("t_") => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    match parts[4].parse::<i64>() {
+                        Ok(value) => match crate::tune::set(name, value) {
+                            Some(_) => Right(None),
+                            None => Left("Unknown option".parse().unwrap()),
+                        },
+                        Err(_) => Left(format!("usage: setoption name {} value <N>", parts[2])),
+                    }
+                } else {
+                    Left(format!("usage: setoption name {} value <N>", parts[2]))
+                }
             }
             _ => Left("Unknown option".parse().unwrap()),
         }
