@@ -19,8 +19,8 @@ pub const STARTING_MATERIAL: Score =
 
 pub const UCI_MILLIS_REDUCTION: u128 = 5;
 
-pub const BETA_PRUNE_MARGIN_PER_DEPTH: Score = 113; // SPSA tuned, Run 20
-pub const BETA_PRUNE_MAX_DEPTH: u8 = 12; // SPSA tuned, Run 20
+pub const BETA_PRUNE_MARGIN_PER_DEPTH: Score = 87; // SPSA tuned, Run 20
+pub const BETA_PRUNE_MAX_DEPTH: u8 = 15; // SPSA tuned, Run 20
 
 pub const NUM_KILLER_MOVES: usize = 2;
 
@@ -30,7 +30,7 @@ pub const NULL_MOVE_MIN_DEPTH: u8 = 4; // SPSA tuned, Run 19
 // only the eval-scaled term and kept 2 so that below-beta null searches could
 // still detect threats, a use that ended when LMR_THREAT_TERM was switched off.
 // Peers use 4 (Ethereal, Berserk).
-pub const NULL_MOVE_REDUCE_DEPTH_BASE: u8 = 3;
+pub const NULL_MOVE_REDUCE_DEPTH_BASE: u8 = 5;
 
 // Threat extension: if null move search returns a score this much below alpha,
 // the opponent has a significant threat that warrants deeper search
@@ -40,15 +40,15 @@ pub const THREAT_EXTENSION_MARGIN: Score = 406; // SPSA tuned, Run 20
 // SEE pruning: skip bad captures at low depths
 // At depth N, skip captures with SEE < -SEE_PRUNE_MARGIN * N
 // This prunes obviously losing captures like QxP when the pawn is defended
-pub const SEE_PRUNE_MAX_DEPTH: u8 = 5; // SPSA tuned, Run 20
-pub const SEE_PRUNE_MARGIN: Score = 23; // SPSA tuned, Run 20
+pub const SEE_PRUNE_MAX_DEPTH: u8 = 7; // SPSA tuned, Run 20
+pub const SEE_PRUNE_MARGIN: Score = 26; // SPSA tuned, Run 20
 
 // Probcut: at high depth, do a shallow search with raised beta
 // If it fails high, the position is probably winning and can be cut
 // Only searches captures with SEE >= 0 to verify tactical soundness
 pub const PROBCUT_MIN_DEPTH: u8 = 11; // SPSA tuned, Run 20
-pub const PROBCUT_MARGIN: Score = 52; // SPSA tuned, Run 20
-pub const PROBCUT_DEPTH_REDUCTION: u8 = 5; // SPSA tuned, Run 20
+pub const PROBCUT_MARGIN: Score = 67; // SPSA tuned, Run 20
+pub const PROBCUT_DEPTH_REDUCTION: u8 = 6; // SPSA tuned, Run 20
 
 // Multi-cut: at high depth, if multiple moves fail high at shallow depth,
 // assume the position is good and return a beta cutoff
@@ -67,11 +67,11 @@ pub const MULTICUT_REQUIRED_CUTOFFS: u8 = 8; // SPSA tuned, Run 20
 // Stash extends from depth 7, Ethereal from about 8, Stockfish from 4-6; all
 // anchor the verification window on the TT score and verify at about half
 // depth.
-pub const SINGULAR_EXTENSION_MIN_DEPTH: u8 = 8;
+pub const SINGULAR_EXTENSION_MIN_DEPTH: u8 = 7;
 // TT entry must be at least this close to the current depth
-pub const SINGULAR_EXTENSION_DEPTH_MARGIN: u8 = 3;
+pub const SINGULAR_EXTENSION_DEPTH_MARGIN: u8 = 2;
 // Verification window: tt_score - SINGULAR_EXTENSION_MARGIN_MULTIPLIER * depth
-pub const SINGULAR_EXTENSION_MARGIN_MULTIPLIER: Score = 2;
+pub const SINGULAR_EXTENSION_MARGIN_MULTIPLIER: Score = 1;
 // NET-1239: consume the verification result when the hash move turns out NOT
 // to be singular. Multicut: the alternatives already reach singular_beta >=
 // beta without the hash move, so several moves appear to beat beta and the
@@ -97,7 +97,7 @@ pub const SINGULAR_NEGATIVE_EXTENSION: bool = true;
 // the shallow tree was measured at ~95k nodes to depth 6 (Stockfish: 451), i.e.
 // the tree is bloated exactly where LMP was switched off.
 pub const LMP_MAX_DEPTH: u8 = 8;
-pub const LMP_MOVE_THRESHOLDS: [u8; 9] = [0, 9, 6, 9, 19, 28, 39, 52, 67]; // 1-3 SPSA tuned (Run 20); 4-8 = 3+d^2
+pub const LMP_MOVE_THRESHOLDS: [u8; 9] = [0, 8, 7, 11, 22, 34, 46, 45, 60]; // SPSA tuned, round 11 (NET-2110)
 
 // Razoring: at very shallow depth, if the static eval is far below alpha, verify
 // with a quiescence search and fail low immediately if that confirms it. Distinct
@@ -119,7 +119,7 @@ pub const LMP_MOVE_THRESHOLDS: [u8; 9] = [0, 9, 6, 9, 19, 28, 39, 52, 67]; // 1-
 // Depth 3 -> 1 is what makes root PVS safe. Depth 2 also passes the mate tests
 // but costs more nodes than the baseline, so it is not a middle ground.
 pub const RAZOR_MAX_DEPTH: u8 = 1;
-pub const RAZOR_MARGINS: [Score; 4] = [0, 230, 400, 620];
+pub const RAZOR_MARGINS: [Score; 4] = [0, 134, 400, 620];
 
 // Fractional extensions: use fixed-point arithmetic with 4 units = 1 ply
 // This allows multiple factors to combine (e.g., check + pawn push)
@@ -139,7 +139,7 @@ pub const HASH_SIZE_MB: u64 = 128;
 // Pawn hash table: 16K entries, each entry is 20 bytes (16 byte key + 4 byte score)
 pub const NUM_PAWN_HASH_ENTRIES: usize = 16384;
 // SPSA tuned: base=70, per_depth=54 (Run 20)
-pub const ALPHA_PRUNE_MARGINS: [Score; 8] = [81, 125, 169, 213, 257, 301, 345, 389];
+pub const ALPHA_PRUNE_MARGINS: [Score; 8] = [64, 132, 201, 241, 272, 300, 394, 372];
 
 // Delta pruning (quiescence): skip a capture when the static eval plus the full
 // captured piece value plus this margin still cannot reach alpha.
@@ -147,34 +147,34 @@ pub const ALPHA_PRUNE_MARGINS: [Score; 8] = [81, 125, 169, 213, 257, 301, 345, 3
 // Lived as a function-local const in `quiesce.rs` until NET-404. It reads the
 // NNUE evaluation, so it has to be tunable, and the SPSA builder only rewrites
 // this file.
-pub const DELTA_MARGIN: Score = 200;
+pub const DELTA_MARGIN: Score = 159;
 
 // Aspiration windows: radius around the previous iteration's score, widened one
 // rung each time the search fails high or low. Past the last rung the window
 // opens to +/-MAX_WINDOW.
 //
 // Also moved here from `search.rs` by NET-404, for the same reason.
-pub const ASPIRATION_RADIUS: [Score; 6] = [25, 50, 100, 200, 400, 800];
+pub const ASPIRATION_RADIUS: [Score; 6] = [14, 50, 100, 200, 400, 800];
 
 // =============================================================================
 // MOVE ORDERING CONSTANTS (SPSA tunable)
 // =============================================================================
 
 // Score thresholds for different move types (SPSA tuned, Run 9 iter 116)
-pub const MOVE_SCORE_MATE_KILLER: Score = 1836;
-pub const MOVE_SCORE_KILLER_1: Score = 1196;
-pub const MOVE_SCORE_KILLER_2: Score = 611;
+pub const MOVE_SCORE_MATE_KILLER: Score = 1440;
+pub const MOVE_SCORE_KILLER_1: Score = 1431;
+pub const MOVE_SCORE_KILLER_2: Score = 682;
 pub const MOVE_SCORE_HISTORY_MAX: Score = 637;
-pub const MOVE_SCORE_DISTANT_KILLER_1: Score = 271;
-pub const MOVE_SCORE_DISTANT_KILLER_2: Score = 205;
-pub const MOVE_SCORE_COUNTERMOVE: Score = 231;
-pub const MOVE_SCORE_PAWN_PUSH_7TH: Score = 257;
-pub const MOVE_SCORE_PAWN_PUSH_6TH: Score = 50;
+pub const MOVE_SCORE_DISTANT_KILLER_1: Score = 132;
+pub const MOVE_SCORE_DISTANT_KILLER_2: Score = 179;
+pub const MOVE_SCORE_COUNTERMOVE: Score = 254;
+pub const MOVE_SCORE_PAWN_PUSH_7TH: Score = 336;
+pub const MOVE_SCORE_PAWN_PUSH_6TH: Score = 38;
 
 // History table divisors (scale i16 history to score range) (SPSA tuned, Run 9 iter 116)
-pub const COUNTERMOVE_HISTORY_DIVISOR: i32 = 257;
-pub const FOLLOWUP_HISTORY_DIVISOR: i32 = 625;
-pub const CAPTURE_HISTORY_DIVISOR: i32 = 945;
+pub const COUNTERMOVE_HISTORY_DIVISOR: i32 = 333;
+pub const FOLLOWUP_HISTORY_DIVISOR: i32 = 696;
+pub const CAPTURE_HISTORY_DIVISOR: i32 = 558;
 
 // Gravity cap for all history tables: entry += bonus - entry * |bonus| / HISTORY_MAX
 // keeps every table bounded within roughly [-HISTORY_MAX, HISTORY_MAX]
@@ -183,13 +183,13 @@ pub const HISTORY_MAX: i32 = 16384;
 // Correction history: per-side tables keyed by pawn-structure hash that learn
 // the systematic gap between static eval and resolved search scores
 pub const CORRECTION_HISTORY_SIZE: usize = 16384; // power of two (indexed by key & (SIZE-1))
-pub const CORRECTION_HISTORY_GRAIN: i32 = 211; // stored units per centipawn
+pub const CORRECTION_HISTORY_GRAIN: i32 = 262; // stored units per centipawn
 pub const CORRECTION_HISTORY_MAX: i32 = 16267; // entry cap = +/-64cp of correction
 pub const CORRECTION_HISTORY_WEIGHT_MAX: i32 = 19; // EMA weight cap (of 256)
 
 // Scales butterfly history into move-ordering scores (16384 / 26 ~= 624, the
 // previous MOVE_SCORE_HISTORY_MAX weight)
-pub const HISTORY_DIVISOR: i32 = 21;
+pub const HISTORY_DIVISOR: i32 = 32;
 
 pub const TICKER_MILLIS: u16 = 500;
 
@@ -207,7 +207,7 @@ pub const LMR_MIN_DEPTH: u8 = 2; // SPSA tuned, Run 20
 // [1, depth - 1] clamp. These replaced the four +/-1 threshold constants
 // (7826 / -2178 butterfly, 8237 / -9943 continuation) that NET-1240 measured
 // firing on 0.5% and 46.6% of decisions after NET-1192.
-pub const LMR_QUIET_HISTORY_DIVISOR: i32 = 6167;
+pub const LMR_QUIET_HISTORY_DIVISOR: i32 = 9106;
 pub const LMR_CAPTURE_HISTORY_DIVISOR: i32 = 4952;
 // Captures and non-queen promotions start from a flat descent of 3 (two plies
 // below the unreduced child) and buy it back with capture history and a
@@ -257,8 +257,8 @@ const LN_TABLE: [u32; 64] = [
 //
 // Scaled by 1000 because the table is built in a `const fn` with integer maths.
 // A LARGER divisor means SHALLOWER reductions.
-pub const LMR_BASE_X1000: u32 = 750; // 0.75
-pub const LMR_DIVISOR_X1000: u32 = 2500; // 2.5
+pub const LMR_BASE_X1000: u32 = 840; // 0.75
+pub const LMR_DIVISOR_X1000: u32 = 2686; // 2.5
 
 // The table's own gates. The depth gate matches LMR_MIN_DEPTH (depth > 2); the
 // move gate is the second searched child. NET-1194 lowered it from 4 - NET-603
