@@ -1,5 +1,12 @@
 # SPSA LMP contract
 
+> **Retired on 12 December 2026 (NET-2110).** The `SPSA LMP contract` CI job was
+> removed from `.github/workflows/build.yml`. chess-compete is retired, and
+> tuning now uses the in-repo `tune` feature (UCI spin options), which reads its
+> defaults from `src/engine_constants.rs` directly, so there is no second copy
+> of the LMP thresholds to keep in step. The text below describes the old job
+> and is kept for history.
+
 `LMP_MOVE_THRESHOLDS` is duplicated intentionally in Rusty Rival and in the
 SPSA seed and fallback tables in chess-compete. The duplication is guarded by
 the `spsa-lmp-contract` job in Rusty Rival CI.

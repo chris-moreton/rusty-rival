@@ -6,7 +6,8 @@
 
 use either::{Left, Right};
 use rusty_rival::engine_constants::{
-    lmr_reduction, ALPHA_PRUNE_MARGINS, BETA_PRUNE_MARGIN_PER_DEPTH, LMP_MOVE_THRESHOLDS, LMR_BASE_X1000, LMR_DIVISOR_X1000, LMR_TABLE,
+    lmr_reduction, ALPHA_PRUNE_MARGINS, BETA_PRUNE_MARGIN_PER_DEPTH, DELTA_MARGIN, LMP_MOVE_THRESHOLDS, LMR_BASE_X1000, LMR_DIVISOR_X1000,
+    LMR_TABLE,
 };
 use rusty_rival::tune;
 use rusty_rival::types::{default_search_state, default_uci_state};
@@ -48,8 +49,14 @@ fn it_sets_tunables_over_uci() {
         );
         assert!(uci.contains(&line), "missing: {line}");
     }
-    assert!(uci.contains("option name T_BETA_PRUNE_MARGIN_PER_DEPTH type spin default 113 min 38 max 339\n"));
-    assert!(uci.contains("option name T_LMP_MOVE_THRESHOLDS_8 type spin default 67 min 22 max 201\n"));
+    // Defaults follow the compiled constants, so a retune does not stale these lines
+    assert!(uci.contains(&format!(
+        "option name T_BETA_PRUNE_MARGIN_PER_DEPTH type spin default {BETA_PRUNE_MARGIN_PER_DEPTH} min 38 max 339\n"
+    )));
+    assert!(uci.contains(&format!(
+        "option name T_LMP_MOVE_THRESHOLDS_8 type spin default {} min 22 max 201\n",
+        LMP_MOVE_THRESHOLDS[8]
+    )));
     assert!(!uci.contains("T_LMP_MOVE_THRESHOLDS_0 "));
 
     // A scalar
@@ -75,6 +82,9 @@ fn it_sets_tunables_over_uci() {
 
     // The LMR table is rebuilt from its two inputs
     assert_eq!(lmr_reduction(20, 20), LMR_TABLE[20][20]);
+    // Both schedule inputs are set explicitly, so the arithmetic below does not
+    // depend on the compiled defaults
+    assert_eq!(send("setoption name T_LMR_BASE_X1000 value 750"), Right(None));
     assert_eq!(send("setoption name T_LMR_DIVISOR_X1000 value 1250"), Right(None));
     assert_eq!(tune::LMR_DIVISOR_X1000(), 1250);
     // floor(0.75 + ln(20) * ln(20) / 1.25) = floor(0.75 + 2.996 * 2.996 / 1.25) = 7
@@ -89,7 +99,7 @@ fn it_sets_tunables_over_uci() {
     assert!(matches!(send("setoption name T_NO_SUCH_PARAMETER value 1"), Left(_)));
     assert!(matches!(send("setoption name T_DELTA_MARGIN value abc"), Left(_)));
     assert!(matches!(send("setoption name T_DELTA_MARGIN"), Left(_)));
-    assert_eq!(tune::DELTA_MARGIN(), 200);
+    assert_eq!(tune::DELTA_MARGIN(), DELTA_MARGIN);
 
     // Setting everything back restores the defaults, including the table
     assert_eq!(
