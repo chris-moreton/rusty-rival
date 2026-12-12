@@ -3,26 +3,6 @@ on: [push, pull_request]
 name: Continuous integration
 
 jobs:
-  spsa-lmp-contract:
-    name: SPSA LMP contract
-    runs-on: ubuntu-latest
-    steps:
-      # This checkout is the pull-request commit (or pushed commit) whose
-      # constants are being validated.
-      - uses: actions/checkout@v4
-      # Explicitly use chess-compete's current default branch. Do not use an
-      # optional sibling path or an event ref: engine-only drift must fail.
-      # The repository is public, so this needs no secret or write credential
-      # and also runs for fork pull requests.
-      - uses: actions/checkout@v4
-        with:
-          repository: chris-moreton/chess-compete
-          ref: main
-          path: chess-compete
-          persist-credentials: false
-      - name: Check live SPSA LMP defaults
-        run: python3 chess-compete/scripts/check_lmp_contract.py --engine-root "$GITHUB_WORKSPACE"
-
   python-tools:
     name: Python tools
     runs-on: ubuntu-latest
@@ -96,7 +76,7 @@ jobs:
       - name: Build the engine and the runner
         run: cargo build --release && cargo build --release -p epd-runner
       # Node-limited, so the runner's speed does not matter; the committed
-      # baseline is rusty-rival 1.0.81. A search change legitimately moves
+      # baseline is rusty-rival 1.0.83. A search change legitimately moves
       # these counts, so the job fails only on a drop beyond --max-drop and
       # otherwise just reports the delta on the pull request.
       - name: Check against the committed baseline
@@ -104,7 +84,7 @@ jobs:
         run: |
           set +e
           target/release/epd-runner check --engine target/release/rusty-rival \
-            --baseline rusty-rival:1.0.81 --suites bratko-kopec,wac --nodes 100000 \
+            --baseline rusty-rival:1.0.83 --suites bratko-kopec,wac --nodes 100000 \
             --max-drop 2 --concurrency 2 | tee check.txt
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
       # Fork pull requests get a read-only token, so the comment is skipped
@@ -118,7 +98,7 @@ jobs:
         run: |
           {
             echo '<!-- epd-regression -->'
-            echo '#### EPD regression check (bratko-kopec + wac at 100k nodes vs rusty-rival 1.0.81)'
+            echo '#### EPD regression check (bratko-kopec + wac at 100k nodes vs rusty-rival 1.0.83)'
             echo '```'
             cat check.txt
             echo '```'

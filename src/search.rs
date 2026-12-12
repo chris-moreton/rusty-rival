@@ -1,16 +1,13 @@
 use crate::engine_constants::{
-    lmr_reduction, ALPHA_PRUNE_MARGINS, ASPIRATION_RADIUS, BETA_PRUNE_MARGIN_PER_DEPTH, BETA_PRUNE_MAX_DEPTH, CORRECTION_HISTORY_GRAIN,
-    CORRECTION_HISTORY_MAX, CORRECTION_HISTORY_SIZE, CORRECTION_HISTORY_WEIGHT_MAX, HISTORY_MAX, LMP_MAX_DEPTH, LMP_MOVE_THRESHOLDS,
-    LMR_CAPTURE_BASE, LMR_CAPTURE_HISTORY_DIVISOR, LMR_FROM_SECOND_MOVE, LMR_IN_CHECK, LMR_MIN_DEPTH, LMR_PV_FLAG,
-    LMR_QUIET_HISTORY_DIVISOR, LMR_SOFT_EXEMPTIONS, LMR_TACTICAL, LMR_THREAT_TERM, MAX_DEPTH, MAX_QUIESCE_DEPTH, MULTICUT_DEPTH_REDUCTION,
-    MULTICUT_MIN_DEPTH, MULTICUT_MOVES_TO_TRY, MULTICUT_REQUIRED_CUTOFFS, NULL_MOVE_MIN_DEPTH, NULL_MOVE_REDUCE_DEPTH_BASE,
-    PROBCUT_DEPTH_REDUCTION, PROBCUT_MARGIN, PROBCUT_MIN_DEPTH, RAZOR_MARGINS, RAZOR_MAX_DEPTH, ROOK_VALUE_AVERAGE, SEE_PRUNE_MARGIN,
-    SEE_PRUNE_MAX_DEPTH, SINGULAR_EXTENSION_DEPTH_MARGIN, SINGULAR_EXTENSION_MARGIN_MULTIPLIER, SINGULAR_EXTENSION_MIN_DEPTH,
-    SINGULAR_MULTICUT, SINGULAR_NEGATIVE_EXTENSION, THREAT_EXTENSION_MARGIN, TM_INSTABILITY_EXTEND, TM_ITERATION_GROWTH,
-    TM_MAX_EXTENSION_FACTOR, TM_MIN_DEPTH_FOR_TM, TM_NODE_BASE, TM_NODE_FACTOR_MAX, TM_NODE_FACTOR_MIN, TM_NODE_FRACTION, TM_NODE_SCALE,
-    TM_SCORE_DROP_EXTEND, TM_SCORE_DROP_THRESHOLD, TM_STABILITY_THRESHOLD,
+    lmr_reduction, ALPHA_PRUNE_MARGINS, ASPIRATION_RADIUS, CORRECTION_HISTORY_MAX, CORRECTION_HISTORY_SIZE, HISTORY_MAX, LMP_MAX_DEPTH,
+    LMR_FROM_SECOND_MOVE, LMR_IN_CHECK, LMR_PV_FLAG, LMR_SOFT_EXEMPTIONS, LMR_TACTICAL, LMR_THREAT_TERM, MAX_DEPTH, MAX_QUIESCE_DEPTH,
+    MULTICUT_DEPTH_REDUCTION, MULTICUT_MIN_DEPTH, MULTICUT_MOVES_TO_TRY, MULTICUT_REQUIRED_CUTOFFS, RAZOR_MAX_DEPTH, ROOK_VALUE_AVERAGE,
+    SINGULAR_MULTICUT, SINGULAR_NEGATIVE_EXTENSION, TM_INSTABILITY_EXTEND, TM_ITERATION_GROWTH, TM_MAX_EXTENSION_FACTOR,
+    TM_MIN_DEPTH_FOR_TM, TM_NODE_BASE, TM_NODE_FACTOR_MAX, TM_NODE_FACTOR_MIN, TM_NODE_FRACTION, TM_NODE_SCALE, TM_SCORE_DROP_EXTEND,
+    TM_SCORE_DROP_THRESHOLD, TM_STABILITY_THRESHOLD,
 };
 use crate::evaluate::{evaluate_position, insufficient_material, pawn_material, piece_material};
+use crate::tune;
 
 // The search is compiled twice over `C960` (NET-1762, see make_move.rs): an
 // orthodox form with no Chess960 code in it and a Chess960 form.
@@ -689,9 +686,9 @@ pub fn iterative_deepening_c960<const C960: bool>(
                 if c == ASPIRATION_RADIUS.len() {
                     aspiration_window = (-MAX_WINDOW, MAX_WINDOW);
                 } else if aspire_best.1 <= aspiration_window.0 {
-                    aspiration_window.0 = max(-MAX_WINDOW, aspiration_window.0 - ASPIRATION_RADIUS[c]);
+                    aspiration_window.0 = max(-MAX_WINDOW, aspiration_window.0 - tune::ASPIRATION_RADIUS(c));
                 } else if failed_high {
-                    aspiration_window.1 = min(MAX_WINDOW, aspiration_window.1 + ASPIRATION_RADIUS[c]);
+                    aspiration_window.1 = min(MAX_WINDOW, aspiration_window.1 + tune::ASPIRATION_RADIUS(c));
                 }
                 if failed_high {
                     // NET-1190 / NET-1241: start_search returned as soon as this
@@ -710,8 +707,8 @@ pub fn iterative_deepening_c960<const C960: bool>(
 
         if search_state.multi_pv == 1 {
             aspiration_window = (
-                search_state.current_best.1 - ASPIRATION_RADIUS[0],
-                search_state.current_best.1 + ASPIRATION_RADIUS[0],
+                search_state.current_best.1 - tune::ASPIRATION_RADIUS(0),
+                search_state.current_best.1 + tune::ASPIRATION_RADIUS(0),
             );
         }
 
@@ -1199,7 +1196,7 @@ pub fn null_move_reduced_depth(depth: u8, eval_above_beta: Score) -> u8 {
     // eval-scaled reductions used by Stockfish/Ethereal/Berserk. (The failed
     // null search no longer feeds threat detection: LMR_THREAT_TERM is off.)
     let eval_reduction = (eval_above_beta.max(0) / 200).min(2) as u8;
-    let reduction = NULL_MOVE_REDUCE_DEPTH_BASE + depth / 6 + eval_reduction;
+    let reduction = tune::NULL_MOVE_REDUCE_DEPTH_BASE() + depth / 6 + eval_reduction;
     depth.saturating_sub(1 + reduction).max(1)
 }
 
@@ -1452,10 +1449,10 @@ pub fn search_c960<const C960: bool>(
         true
     };
 
-    if excluded_move == 0 && scouting && depth <= BETA_PRUNE_MAX_DEPTH && !in_check && beta.abs() < MATE_START {
+    if excluded_move == 0 && scouting && depth <= tune::BETA_PRUNE_MAX_DEPTH() && !in_check && beta.abs() < MATE_START {
         // An improving eval supports the fail-high conclusion, so a smaller
         // margin suffices; when not improving demand more
-        let margin = BETA_PRUNE_MARGIN_PER_DEPTH * (depth as Score - improving as Score);
+        let margin = tune::BETA_PRUNE_MARGIN_PER_DEPTH() * (depth as Score - improving as Score);
         if lazy_eval - margin >= beta {
             return (pv_single(0), lazy_eval - margin);
         }
@@ -1466,7 +1463,7 @@ pub fn search_c960<const C960: bool>(
     // static eval misses) and only fail low if qsearch agrees - an unverified cut
     // here would drop real tactics.
     if scouting && !in_check && depth <= RAZOR_MAX_DEPTH && alpha.abs() < MATE_START && excluded_move == 0 {
-        let razor_margin = RAZOR_MARGINS[depth as usize];
+        let razor_margin = tune::RAZOR_MARGINS(depth as usize);
         if lazy_eval + razor_margin < alpha {
             // This block is !in_check-gated, so the verification qsearch knows
             // its in_check exactly
@@ -1482,7 +1479,7 @@ pub fn search_c960<const C960: bool>(
 
     let alpha_prune_flag =
         if excluded_move == 0 && depth <= ALPHA_PRUNE_MARGINS.len() as u8 && scouting && !in_check && alpha.abs() < MATE_START {
-            lazy_eval + ALPHA_PRUNE_MARGINS[depth as usize - 1] < alpha
+            lazy_eval + tune::ALPHA_PRUNE_MARGINS(depth as usize - 1) < alpha
         } else {
             false
         };
@@ -1492,7 +1489,8 @@ pub fn search_c960<const C960: bool>(
     // this node while LMR_THREAT_TERM is on
     let mut threat_detected = false;
 
-    if excluded_move == 0 && !on_null_move && scouting && depth >= NULL_MOVE_MIN_DEPTH && null_move_material(position) && !in_check {
+    if excluded_move == 0 && !on_null_move && scouting && depth >= tune::NULL_MOVE_MIN_DEPTH() && null_move_material(position) && !in_check
+    {
         let old_ep = make_null_move(position);
         let old_repetition_history_start = search_state.repetition_history_start;
         search_state.repetition_history_start = search_state.history.len();
@@ -1526,16 +1524,16 @@ pub fn search_c960<const C960: bool>(
         if score >= beta {
             return (pv_single(0), beta);
         }
-        if LMR_THREAT_TERM && score < alpha - THREAT_EXTENSION_MARGIN {
+        if LMR_THREAT_TERM && score < alpha - tune::THREAT_EXTENSION_MARGIN() {
             threat_detected = true;
         }
     }
 
     // Probcut: at high depth, do a shallow search with raised beta
     // If a capture fails high, the position is probably winning and can be cut
-    if excluded_move == 0 && scouting && !in_check && depth >= PROBCUT_MIN_DEPTH && beta.abs() < MATE_START {
-        let probcut_beta = beta + PROBCUT_MARGIN;
-        let probcut_depth = depth - PROBCUT_DEPTH_REDUCTION;
+    if excluded_move == 0 && scouting && !in_check && depth >= tune::PROBCUT_MIN_DEPTH() && beta.abs() < MATE_START {
+        let probcut_beta = beta + tune::PROBCUT_MARGIN();
+        let probcut_depth = depth - tune::PROBCUT_DEPTH_REDUCTION();
 
         // Generate captures and try them at reduced depth
         let captures = generate_captures(position);
@@ -1659,8 +1657,8 @@ pub fn search_c960<const C960: bool>(
     // - Not searching for mate, and not too deep in an extension chain
     let singular_extension: i8 = if verified_hash_move
         && !in_check
-        && depth >= SINGULAR_EXTENSION_MIN_DEPTH
-        && hash_entry_height >= depth.saturating_sub(SINGULAR_EXTENSION_DEPTH_MARGIN)
+        && depth >= tune::SINGULAR_EXTENSION_MIN_DEPTH()
+        && hash_entry_height >= depth.saturating_sub(tune::SINGULAR_EXTENSION_DEPTH_MARGIN())
         && (hash_entry_bound == Lower || hash_entry_bound == Exact) // NET-1193: peers accept both
         && excluded_move == 0 // Don't do singular search within singular search
         && alpha.abs() < MATE_START
@@ -1671,7 +1669,7 @@ pub fn search_c960<const C960: bool>(
         // NET-1193: verify at about half depth against a window anchored on the
         // TT score, as Stash/Ethereal/Stockfish do. If every alternative fails
         // below tt_score - margin, the hash move is singular.
-        let singular_beta = hash_entry_score - (depth as Score * SINGULAR_EXTENSION_MARGIN_MULTIPLIER);
+        let singular_beta = hash_entry_score - (depth as Score * tune::SINGULAR_EXTENSION_MARGIN_MULTIPLIER());
         let singular_depth = ((depth - 1) / 2).max(1);
 
         // Note: no history push/pop needed here - we're searching from the current position
@@ -1769,7 +1767,7 @@ pub fn search_c960<const C960: bool>(
             // unextended case (real_depth 1 stays 1 and its child goes to
             // quiescence as before)
             let hash_search_depth = (real_depth as i16 + singular_extension as i16).max(1) as u8;
-            debug_assert!(singular_extension >= 0 || real_depth >= SINGULAR_EXTENSION_MIN_DEPTH);
+            debug_assert!(singular_extension >= 0 || real_depth >= tune::SINGULAR_EXTENSION_MIN_DEPTH());
             let child_kind = width_kind(hash_is_capture, hash_move & PROMOTION_FULL_MOVE_MASK != 0);
             if cfg!(feature = "search-width-diagnostics") {
                 children_here_by_kind[child_kind] += 1;
@@ -1959,7 +1957,7 @@ pub fn search_c960<const C960: bool>(
         // below (const-folded away while LMR_TACTICAL is off).
         let capture_hist: i32 = if LMR_TACTICAL
             && is_tactical
-            && depth > LMR_MIN_DEPTH
+            && depth > tune::LMR_MIN_DEPTH()
             && children_here >= if LMR_FROM_SECOND_MOVE { 1 } else { 3 }
             && (LMR_IN_CHECK || !in_check)
             && m & PROMOTION_FULL_MOVE_MASK != PROMOTION_QUEEN_MOVE_MASK
@@ -1998,10 +1996,10 @@ pub fn search_c960<const C960: bool>(
             && is_tactical
             && !is_promotion
             && !in_check
-            && depth <= SEE_PRUNE_MAX_DEPTH
+            && depth <= tune::SEE_PRUNE_MAX_DEPTH()
             && alpha.abs() < MATE_START
         {
-            let see_threshold = -(SEE_PRUNE_MARGIN * (depth as Score) * (depth as Score));
+            let see_threshold = -(tune::SEE_PRUNE_MARGIN() * (depth as Score) * (depth as Score));
             let stored_see = bad_captures.iter().find(|e| e.0 == m).map_or(0, |e| e.2);
             if stored_see < see_threshold {
                 if cfg!(feature = "search-width-diagnostics") {
@@ -2050,9 +2048,9 @@ pub fn search_c960<const C960: bool>(
                 && depth <= LMP_MAX_DEPTH
                 && next_legal
                     > if improving {
-                        LMP_MOVE_THRESHOLDS[depth as usize]
+                        tune::LMP_MOVE_THRESHOLDS(depth as usize)
                     } else {
-                        LMP_MOVE_THRESHOLDS[depth as usize] / 2
+                        tune::LMP_MOVE_THRESHOLDS(depth as usize) / 2
                     }
                 && m != search_state.killer_moves[ply as usize][0]
                 && m != search_state.killer_moves[ply as usize][1]
@@ -2104,7 +2102,7 @@ pub fn search_c960<const C960: bool>(
             // in_check, so the parent-side is_check replaces the child's entry
             // recompute rather than adding one.
             let lmr_candidate =
-                depth > LMR_MIN_DEPTH && children_here >= if LMR_FROM_SECOND_MOVE { 1 } else { 3 } && (LMR_IN_CHECK || !in_check);
+                depth > tune::LMR_MIN_DEPTH() && children_here >= if LMR_FROM_SECOND_MOVE { 1 } else { 3 } && (LMR_IN_CHECK || !in_check);
             let gives_check_known: Option<bool> = if (is_tactical || check_extension != 0) && !lmr_candidate {
                 None
             } else {
@@ -2131,10 +2129,10 @@ pub fn search_c960<const C960: bool>(
                 && !is_promotion
                 && legal_move_count
                     > if improving {
-                        LMP_MOVE_THRESHOLDS[depth as usize]
+                        tune::LMP_MOVE_THRESHOLDS(depth as usize)
                     } else {
                         // Falling eval: give late quiets half the budget
-                        LMP_MOVE_THRESHOLDS[depth as usize] / 2
+                        tune::LMP_MOVE_THRESHOLDS(depth as usize) / 2
                     }
                 && m != search_state.killer_moves[ply as usize][0]
                 && m != search_state.killer_moves[ply as usize][1]
@@ -2178,7 +2176,7 @@ pub fn search_c960<const C960: bool>(
             let (lmr, lmr_raw_hist, lmr_raw_r): (u8, i32, i32) = if lmr_considered {
                 let (r, raw_hist): (i32, i32) = if is_tactical {
                     (
-                        LMR_CAPTURE_BASE - capture_hist / LMR_CAPTURE_HISTORY_DIVISOR - gives_check as i32,
+                        tune::LMR_CAPTURE_BASE() - capture_hist / tune::LMR_CAPTURE_HISTORY_DIVISOR() - gives_check as i32,
                         capture_hist,
                     )
                 } else {
@@ -2232,7 +2230,7 @@ pub fn search_c960<const C960: bool>(
                         - killer_or_counter as i32
                         - gives_check as i32
                         - threat_detected as i32
-                        - hist / LMR_QUIET_HISTORY_DIVISOR;
+                        - hist / tune::LMR_QUIET_HISTORY_DIVISOR();
                     // NET-1194 ablation switch: the pre-bundle absolute exemptions
                     let r = if !LMR_SOFT_EXEMPTIONS && (is_killer || gives_check) { 1 } else { r };
                     (r, hist)
@@ -2253,9 +2251,9 @@ pub fn search_c960<const C960: bool>(
                     search_state.lmr_applied_early[lmr_kind] += 1;
                 }
                 let divisor = if is_tactical {
-                    LMR_CAPTURE_HISTORY_DIVISOR
+                    tune::LMR_CAPTURE_HISTORY_DIVISOR()
                 } else {
-                    LMR_QUIET_HISTORY_DIVISOR
+                    tune::LMR_QUIET_HISTORY_DIVISOR()
                 };
                 search_state.lmr_quotient_hist[lmr_kind][((lmr_raw_hist / divisor).clamp(-3, 3) + 3) as usize] += 1;
                 if lmr_raw_r < 1 {
@@ -3014,7 +3012,7 @@ fn eval_correction(position: &Position, search_state: &SearchState) -> Score {
     // Incremental pawn key (NET-356) - identical value to the old
     // pawn_zobrist_key(position) as u64, without the per-node pawn loop
     let idx = (position.pawn_key as usize) & (CORRECTION_HISTORY_SIZE - 1);
-    (search_state.correction_history[position.mover as usize][idx] as i32 / CORRECTION_HISTORY_GRAIN) as Score
+    (search_state.correction_history[position.mover as usize][idx] as i32 / tune::CORRECTION_HISTORY_GRAIN()) as Score
 }
 
 /// Blend the observed (search score - static eval) gap into the correction
@@ -3023,8 +3021,8 @@ fn eval_correction(position: &Position, search_state: &SearchState) -> Score {
 fn update_correction_history(position: &Position, search_state: &mut SearchState, depth: u8, score: Score, static_eval: Score) {
     let idx = (position.pawn_key as usize) & (CORRECTION_HISTORY_SIZE - 1);
     let entry = &mut search_state.correction_history[position.mover as usize][idx];
-    let diff = (score - static_eval) * CORRECTION_HISTORY_GRAIN;
-    let weight = (depth as i32 + 1).min(CORRECTION_HISTORY_WEIGHT_MAX);
+    let diff = (score - static_eval) * tune::CORRECTION_HISTORY_GRAIN();
+    let weight = (depth as i32 + 1).min(tune::CORRECTION_HISTORY_WEIGHT_MAX());
     let current = *entry as i32;
     let new_value = (current * (256 - weight) + diff * weight) / 256;
     *entry = new_value.clamp(-CORRECTION_HISTORY_MAX, CORRECTION_HISTORY_MAX) as i16;

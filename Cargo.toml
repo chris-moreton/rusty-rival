@@ -19,6 +19,10 @@ codegen-units = 1
 # Expensive, behaviour-neutral search-width counters for NET-1155. Production
 # builds deliberately omit their hot-path bookkeeping.
 search-width-diagnostics = []
+# Runtime-tunable search and move-ordering parameters as UCI spin options
+# (T_<CONST_NAME>) for SPSA tuning. Never enabled in release builds: with the
+# feature off every parameter is the plain constant.
+tune = []
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
