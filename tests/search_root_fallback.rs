@@ -20,7 +20,8 @@ fn completed_root_bound_survives_an_interrupted_retry_without_replacing_exact_st
     // 14/15, same sampling), midpoint 460k.
     // Round 11 SPSA-tuned constants: strict interval 200k..260k (Kb3
     // interrupted fail-high over a completed Kb5 at depth 13/14, same
-    // sampling; 180k and 280k fail), midpoint 230k.
+    // sampling; 180k and 280k fail), midpoint 230k. A 5k-step probe of
+    // 150k..320k passes for 200k..275k and fails outside it.
     state.nodes_limit = 230_000;
     state.end_time = Instant::now() + Duration::from_secs(120);
     let mv = iterative_deepening(&mut get_position(FEN), 100, &mut state, 1);
