@@ -8,8 +8,10 @@ use shakmaty::uci::UciMove;
 use shakmaty::{CastlingMode, Chess, Color, FromSetup, Piece, Role, Setup, Square};
 use shakmaty_syzygy::{AmbiguousWdl, MaybeRounded, Tablebase};
 use std::path::Path;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+use std::sync::{mpsc, Arc, RwLock};
+use std::time::Instant;
 
 /// Maximum number of pieces for tablebase probe (6-man tables)
 pub const TB_MAX_PIECES: u32 = 6;
@@ -23,7 +25,16 @@ pub const TB_WIN_SCORE: Score = 8999;
 pub const TB_LOSS_SCORE: Score = -TB_WIN_SCORE;
 
 /// Global tablebase instance (lazy loaded when path is set)
-static TABLEBASE: RwLock<Option<Tablebase<Chess>>> = RwLock::new(None);
+///
+/// Held in an `Arc` so that a lookup works on its own handle and the lock is
+/// free while it reads the files: a slow or abandoned lookup must not block
+/// `setoption name SyzygyPath`, which takes the write lock.
+static TABLEBASE: RwLock<Option<Arc<Tablebase<Chess>>>> = RwLock::new(None);
+
+/// The loaded tables, if any. The read lock is released before this returns.
+fn tablebase_handle() -> Option<Arc<Tablebase<Chess>>> {
+    TABLEBASE.read().unwrap().clone()
+}
 
 /// Fast atomic flag to avoid RwLock overhead when tablebases not loaded
 static TABLEBASE_AVAILABLE: AtomicBool = AtomicBool::new(false);
@@ -39,7 +50,7 @@ pub fn init_tablebase(path: &str) -> Result<usize, String> {
     let count = tb.add_directory(path).map_err(|e| format!("Failed to load tablebases: {}", e))?;
 
     let mut global_tb = TABLEBASE.write().unwrap();
-    *global_tb = Some(tb);
+    *global_tb = Some(Arc::new(tb));
 
     // Set atomic flag for fast checking in hot path
     TABLEBASE_AVAILABLE.store(true, Ordering::Release);
@@ -261,8 +272,7 @@ pub fn probe_wdl_only(pos: &Position) -> Option<Score> {
         return None;
     }
 
-    let tb_guard = TABLEBASE.read().unwrap();
-    let tb = tb_guard.as_ref()?;
+    let tb = tablebase_handle()?;
 
     let chess = position_to_chess(pos).ok()?;
 
@@ -292,8 +302,7 @@ pub fn probe_dtz(pos: &Position) -> Option<Score> {
         return None;
     }
 
-    let tb_guard = TABLEBASE.read().unwrap();
-    let tb = tb_guard.as_ref()?;
+    let tb = tablebase_handle()?;
 
     let chess = position_to_chess(pos).ok()?;
 
@@ -347,6 +356,20 @@ pub fn probe_dtz(pos: &Position) -> Option<Score> {
     }
 }
 
+/// Test-only slow disk (`tb-delay` feature): sleep before a root lookup.
+#[cfg(feature = "tb-delay")]
+fn injected_root_delay() {
+    use std::sync::atomic::AtomicU64;
+    static LOOKUPS: AtomicU64 = AtomicU64::new(0);
+    let read = |name: &str, default: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+    let every = read("RIVAL_TB_ROOT_DELAY_EVERY", 1).max(1);
+    let delay_ms = read("RIVAL_TB_ROOT_DELAY_MS", 0);
+    let n = LOOKUPS.fetch_add(1, Ordering::Relaxed) + 1;
+    if delay_ms > 0 && n % every == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+    }
+}
+
 /// Ask Syzygy for its root move recommendation.
 ///
 /// This deliberately uses `Tablebase::best_move` instead of ranking the DTZ
@@ -359,8 +382,10 @@ pub fn probe_root_move(pos: &Position) -> Option<(String, Score)> {
         return None;
     }
 
-    let tb_guard = TABLEBASE.read().unwrap();
-    let tb = tb_guard.as_ref()?;
+    #[cfg(feature = "tb-delay")]
+    injected_root_delay();
+
+    let tb = tablebase_handle()?;
     let chess = position_to_chess(pos).ok()?;
 
     let score = match tb.probe_wdl(&chess).ok()? {
@@ -373,10 +398,194 @@ pub fn probe_root_move(pos: &Position) -> Option<(String, Score)> {
     Some((UciMove::from_standard(&best_move).to_string(), score))
 }
 
+/// Root lookups running on their own threads, including abandoned ones.
+static ROOT_LOOKUPS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// At most this many root lookups run at once. An abandoned lookup keeps its
+/// thread until the tables answer, so on very slow storage they could pile up
+/// move after move; past the limit the move is searched instead. Every search
+/// thread makes its own root lookup, so the limit is well above the usual
+/// thread counts.
+const MAX_ROOT_LOOKUPS_IN_FLIGHT: usize = 64;
+
+/// One slot of `ROOT_LOOKUPS_IN_FLIGHT`, given back when the lookup ends.
+struct LookupSlot;
+
+impl LookupSlot {
+    fn take() -> Option<LookupSlot> {
+        if ROOT_LOOKUPS_IN_FLIGHT.fetch_add(1, Ordering::AcqRel) >= MAX_ROOT_LOOKUPS_IN_FLIGHT {
+            ROOT_LOOKUPS_IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
+            return None;
+        }
+        Some(LookupSlot)
+    }
+}
+
+impl Drop for LookupSlot {
+    fn drop(&mut self) {
+        ROOT_LOOKUPS_IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// What became of a lookup that was given a deadline.
+#[derive(Debug, PartialEq, Eq)]
+enum Waited<T> {
+    Answered(T),
+    TimedOut,
+    /// Not started: too many lookups are already running.
+    Busy,
+}
+
+/// Run `lookup` on its own thread and wait for it until `deadline`.
+///
+/// The thread cannot be stopped, so after the deadline it runs on to its end
+/// and its result is dropped. It holds its slot until then.
+fn run_until<T: Send + 'static>(deadline: Instant, lookup: impl FnOnce() -> T + Send + 'static) -> Waited<T> {
+    let Some(slot) = LookupSlot::take() else {
+        return Waited::Busy;
+    };
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let spawned = std::thread::Builder::new().name("tb-root".to_string()).spawn(move || {
+        let _slot = slot;
+        // The receiver is gone after a timeout; nothing to do then.
+        let _ = sender.send(lookup());
+    });
+    if spawned.is_err() {
+        // The closure, and the slot in it, were dropped with the error.
+        return Waited::Busy;
+    }
+    match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(answer) => Waited::Answered(answer),
+        Err(_) => Waited::TimedOut,
+    }
+}
+
+/// Outcome of a root lookup that has a deadline.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RootProbe {
+    /// The tables answered in time: the move and its score.
+    Move(String, Score),
+    /// The tables answered in time and have no move for this position.
+    NoMove,
+    /// The lookup was still reading the tables at the deadline.
+    TimedOut,
+    /// No lookup was made: too many earlier lookups are still running.
+    Busy,
+}
+
+/// `probe_root_move` with a deadline.
+///
+/// A Syzygy lookup reads memory-mapped files and cannot be interrupted. On a
+/// cold page cache or a busy disk it has taken hundreds of milliseconds
+/// (NET-2039: up to 788 ms; later 5 s sudden-death checks: 461 ms with 571 ms
+/// on the clock). The lookup therefore runs on its own thread and the caller
+/// stops waiting at `deadline`. The abandoned lookup finishes in the
+/// background, which also brings the pages into the cache for the next move.
+pub fn probe_root_move_until(pos: &Position, deadline: Instant) -> RootProbe {
+    if !can_probe(pos) {
+        return RootProbe::NoMove;
+    }
+    let position = *pos;
+    match run_until(deadline, move || probe_root_move(&position)) {
+        Waited::Answered(Some((uci_move, score))) => RootProbe::Move(uci_move, score),
+        Waited::Answered(None) => RootProbe::NoMove,
+        Waited::TimedOut => RootProbe::TimedOut,
+        Waited::Busy => RootProbe::Busy,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fen::get_position;
+
+    /// The slot tests share one process-wide counter, and one of them takes
+    /// every slot, so they run one at a time.
+    static SLOT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Take the test lock, then wait for the workers that earlier tests
+    /// abandoned: each still holds a slot until its lookup ends, and giving it
+    /// back in the middle of the next test would change what that test sees.
+    fn slot_tests() -> std::sync::MutexGuard<'static, ()> {
+        let guard = SLOT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let started = Instant::now();
+        while ROOT_LOOKUPS_IN_FLIGHT.load(Ordering::Acquire) != 0 {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "earlier lookups never ended"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        guard
+    }
+
+    #[test]
+    fn run_until_returns_a_result_that_arrives_before_the_deadline() {
+        let _serial = slot_tests();
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        assert_eq!(run_until(deadline, || 7), Waited::Answered(7));
+    }
+
+    #[test]
+    fn run_until_stops_waiting_at_the_deadline() {
+        let _serial = slot_tests();
+        let started = Instant::now();
+        let deadline = started + std::time::Duration::from_millis(20);
+        let result = run_until(deadline, || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            7
+        });
+        assert_eq!(result, Waited::TimedOut);
+        assert!(started.elapsed() < std::time::Duration::from_millis(200));
+    }
+
+    #[test]
+    fn run_until_with_a_past_deadline_does_not_wait() {
+        let _serial = slot_tests();
+        let started = Instant::now();
+        let result = run_until(started, || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            7
+        });
+        assert_eq!(result, Waited::TimedOut);
+        assert!(started.elapsed() < std::time::Duration::from_millis(200));
+    }
+
+    #[test]
+    fn a_lookup_slot_is_given_back_when_the_lookup_ends_not_at_the_deadline() {
+        let _serial = slot_tests();
+        // The lookup has timed out but not ended, so its slot is still held.
+        let (release, hold) = mpsc::channel::<()>();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let result = run_until(Instant::now() + std::time::Duration::from_millis(10), move || {
+            let _ = hold.recv_timeout(std::time::Duration::from_secs(30));
+            let _ = done_tx.send(());
+        });
+        assert_eq!(result, Waited::TimedOut);
+        assert_eq!(ROOT_LOOKUPS_IN_FLIGHT.load(Ordering::Acquire), 1);
+        release.send(()).unwrap();
+        done_rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+    }
+
+    #[test]
+    fn no_slot_is_given_past_the_limit() {
+        let _serial = slot_tests();
+        let mut held = Vec::new();
+        while let Some(slot) = LookupSlot::take() {
+            held.push(slot);
+            assert!(held.len() <= MAX_ROOT_LOOKUPS_IN_FLIGHT);
+        }
+        assert_eq!(run_until(Instant::now() + std::time::Duration::from_secs(30), || 7), Waited::Busy);
+        drop(held);
+    }
+
+    #[test]
+    fn root_probe_without_tables_or_with_too_many_pieces_has_no_move() {
+        let _serial = slot_tests();
+        let start = get_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        assert_eq!(probe_root_move_until(&start, deadline), RootProbe::NoMove);
+    }
 
     #[test]
     fn test_count_pieces_starting_position() {

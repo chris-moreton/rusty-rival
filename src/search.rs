@@ -3,8 +3,8 @@ use crate::engine_constants::{
     LMR_FROM_SECOND_MOVE, LMR_IN_CHECK, LMR_PV_FLAG, LMR_SOFT_EXEMPTIONS, LMR_TACTICAL, LMR_THREAT_TERM, MAX_DEPTH, MAX_QUIESCE_DEPTH,
     MULTICUT_DEPTH_REDUCTION, MULTICUT_MIN_DEPTH, MULTICUT_MOVES_TO_TRY, MULTICUT_REQUIRED_CUTOFFS, RAZOR_MAX_DEPTH, ROOK_VALUE_AVERAGE,
     SINGULAR_MULTICUT, SINGULAR_NEGATIVE_EXTENSION, TM_INSTABILITY_EXTEND, TM_ITERATION_GROWTH, TM_MAX_EXTENSION_FACTOR,
-    TM_MIN_DEPTH_FOR_TM, TM_NODE_BASE, TM_NODE_FACTOR_MAX, TM_NODE_FACTOR_MIN, TM_NODE_FRACTION, TM_NODE_SCALE, TM_SCORE_DROP_EXTEND,
-    TM_SCORE_DROP_THRESHOLD, TM_STABILITY_THRESHOLD,
+    TM_MIN_DEPTH_FOR_TM, TM_NODE_BASE, TM_NODE_FACTOR_MAX, TM_NODE_FACTOR_MIN, TM_NODE_FRACTION, TM_NODE_SCALE,
+    TM_ROOT_TB_FALLBACK_RESERVE_MS, TM_SCORE_DROP_EXTEND, TM_SCORE_DROP_THRESHOLD, TM_STABILITY_THRESHOLD,
 };
 use crate::evaluate::{evaluate_position, insufficient_material, pawn_material, piece_material};
 use crate::tune;
@@ -69,7 +69,7 @@ fn apply_eval_noise(score: Score, hash: u64, noise_max: Score) -> Score {
 }
 
 use crate::fen::{set_uci_notation_rooks, uci_notation_move};
-use crate::tablebase::{can_probe, probe_root_move, tablebase_available};
+use crate::tablebase::{can_probe, probe_root_move_until, tablebase_available, RootProbe};
 
 use crate::bitboards::{
     bit, north_fill, south_fill, BISHOP_RAYS, FILE_A_BITS, FILE_H_BITS, KNIGHT_MOVES_BITBOARDS, PAWN_MOVES_CAPTURE, ROOK_RAYS,
@@ -549,10 +549,29 @@ pub fn iterative_deepening_c960<const C960: bool>(
     // unsolicited bestmove (UCI violation / desync — e.g. Ponder + SyzygyPath on
     // Lichess into any ≤6-man position). Those searches fall through to the normal
     // search, which still handles the TB position correctly and respects stop.
-    // Skipped on a very short clock (root_tb_probe_allowed): the lookup cannot be
-    // interrupted and can outlast the clock.
+    // Skipped on a very short clock (root_tb_probe_allowed). The lookup cannot be
+    // interrupted, so it runs on its own thread with a deadline.
     if search_state.time_management_active && search_state.root_tb_probe_allowed && tablebase_available() && can_probe(position) {
-        if let Some((uci_move, best_score)) = probe_root_move(position) {
+        // The lookup may run until the hard limit less a reserve. If the tables
+        // have not answered by then, the move is searched normally in the
+        // reserve: the soft limit has usually passed already, so it moves to
+        // the hard limit to give that search more than one iteration.
+        let now = Instant::now();
+        let to_hard_limit = search_state.end_time.saturating_duration_since(now);
+        let reserve = min(to_hard_limit / 2, Duration::from_millis(TM_ROOT_TB_FALLBACK_RESERVE_MS));
+        let wait = to_hard_limit - reserve;
+        let probe = probe_root_move_until(position, now + wait);
+        if probe == RootProbe::TimedOut {
+            search_state.soft_time_limit = search_state.end_time;
+            search_state.original_soft_time_limit = search_state.end_time;
+            if search_state.thread_id == 0 {
+                println!(
+                    "info string root tablebase lookup did not answer in {} ms, searching instead",
+                    wait.as_millis()
+                );
+            }
+        }
+        if let RootProbe::Move(uci_move, best_score) = probe {
             let best_move = crate::utils::hydrate_move_from_algebraic_move(position, uci_move);
 
             // Syzygy has no knowledge of the positions played before this root.
