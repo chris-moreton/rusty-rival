@@ -503,8 +503,20 @@ mod tests {
     /// every slot, so they run one at a time.
     static SLOT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    /// Take the test lock, then wait for the workers that earlier tests
+    /// abandoned: each still holds a slot until its lookup ends, and giving it
+    /// back in the middle of the next test would change what that test sees.
     fn slot_tests() -> std::sync::MutexGuard<'static, ()> {
-        SLOT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        let guard = SLOT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let started = Instant::now();
+        while ROOT_LOOKUPS_IN_FLIGHT.load(Ordering::Acquire) != 0 {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "earlier lookups never ended"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        guard
     }
 
     #[test]
@@ -520,11 +532,11 @@ mod tests {
         let started = Instant::now();
         let deadline = started + std::time::Duration::from_millis(20);
         let result = run_until(deadline, || {
-            std::thread::sleep(std::time::Duration::from_millis(2_000));
+            std::thread::sleep(std::time::Duration::from_millis(300));
             7
         });
         assert_eq!(result, Waited::TimedOut);
-        assert!(started.elapsed() < std::time::Duration::from_millis(1_000));
+        assert!(started.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]
@@ -532,18 +544,17 @@ mod tests {
         let _serial = slot_tests();
         let started = Instant::now();
         let result = run_until(started, || {
-            std::thread::sleep(std::time::Duration::from_millis(2_000));
+            std::thread::sleep(std::time::Duration::from_millis(300));
             7
         });
         assert_eq!(result, Waited::TimedOut);
-        assert!(started.elapsed() < std::time::Duration::from_millis(1_000));
+        assert!(started.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]
     fn a_lookup_slot_is_given_back_when_the_lookup_ends_not_at_the_deadline() {
         let _serial = slot_tests();
-        // Other tests in this binary take slots too, so only this lookup's own
-        // slot is followed: it must still be held after the timeout.
+        // The lookup has timed out but not ended, so its slot is still held.
         let (release, hold) = mpsc::channel::<()>();
         let (done_tx, done_rx) = mpsc::channel::<()>();
         let result = run_until(Instant::now() + std::time::Duration::from_millis(10), move || {
@@ -551,7 +562,7 @@ mod tests {
             let _ = done_tx.send(());
         });
         assert_eq!(result, Waited::TimedOut);
-        assert!(ROOT_LOOKUPS_IN_FLIGHT.load(Ordering::Acquire) >= 1);
+        assert_eq!(ROOT_LOOKUPS_IN_FLIGHT.load(Ordering::Acquire), 1);
         release.send(()).unwrap();
         done_rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
     }
