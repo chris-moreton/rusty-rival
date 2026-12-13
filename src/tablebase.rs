@@ -9,7 +9,8 @@ use shakmaty::{CastlingMode, Chess, Color, FromSetup, Piece, Role, Setup, Square
 use shakmaty_syzygy::{AmbiguousWdl, MaybeRounded, Tablebase};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+use std::sync::{mpsc, RwLock};
+use std::time::Instant;
 
 /// Maximum number of pieces for tablebase probe (6-man tables)
 pub const TB_MAX_PIECES: u32 = 6;
@@ -390,10 +391,93 @@ pub fn probe_root_move(pos: &Position) -> Option<(String, Score)> {
     Some((UciMove::from_standard(&best_move).to_string(), score))
 }
 
+/// Run `lookup` on its own thread and wait for it until `deadline`.
+///
+/// Returns `None` when the deadline passes first. The thread cannot be
+/// stopped, so it runs on to its end and its result is dropped.
+fn run_until<T: Send + 'static>(deadline: Instant, lookup: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("tb-root".to_string())
+        .spawn(move || {
+            // The receiver is gone after a timeout; nothing to do then.
+            let _ = sender.send(lookup());
+        })
+        .ok()?;
+    receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()
+}
+
+/// Outcome of a root lookup that has a deadline.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RootProbe {
+    /// The tables answered in time: the move and its score.
+    Move(String, Score),
+    /// The tables answered in time and have no move for this position.
+    NoMove,
+    /// The lookup was still reading the tables at the deadline.
+    TimedOut,
+}
+
+/// `probe_root_move` with a deadline.
+///
+/// A Syzygy lookup reads memory-mapped files and cannot be interrupted. On a
+/// cold page cache or a busy disk it has taken hundreds of milliseconds
+/// (NET-2039: up to 788 ms; later 5 s sudden-death checks: 461 ms with 571 ms
+/// on the clock). The lookup therefore runs on its own thread and the caller
+/// stops waiting at `deadline`. The abandoned lookup finishes in the
+/// background, which also brings the pages into the cache for the next move.
+pub fn probe_root_move_until(pos: &Position, deadline: Instant) -> RootProbe {
+    if !can_probe(pos) {
+        return RootProbe::NoMove;
+    }
+    let position = *pos;
+    match run_until(deadline, move || probe_root_move(&position)) {
+        Some(Some((uci_move, score))) => RootProbe::Move(uci_move, score),
+        Some(None) => RootProbe::NoMove,
+        None => RootProbe::TimedOut,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fen::get_position;
+
+    #[test]
+    fn run_until_returns_a_result_that_arrives_before_the_deadline() {
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        assert_eq!(run_until(deadline, || 7), Some(7));
+    }
+
+    #[test]
+    fn run_until_stops_waiting_at_the_deadline() {
+        let started = Instant::now();
+        let deadline = started + std::time::Duration::from_millis(20);
+        let result = run_until(deadline, || {
+            std::thread::sleep(std::time::Duration::from_millis(2_000));
+            7
+        });
+        assert_eq!(result, None);
+        assert!(started.elapsed() < std::time::Duration::from_millis(1_000));
+    }
+
+    #[test]
+    fn run_until_with_a_past_deadline_does_not_wait() {
+        let started = Instant::now();
+        let result = run_until(started, || {
+            std::thread::sleep(std::time::Duration::from_millis(2_000));
+            7
+        });
+        assert_eq!(result, None);
+        assert!(started.elapsed() < std::time::Duration::from_millis(1_000));
+    }
+
+    #[test]
+    fn root_probe_without_tables_or_with_too_many_pieces_has_no_move() {
+        let start = get_position("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        assert_eq!(probe_root_move_until(&start, deadline), RootProbe::NoMove);
+    }
 
     #[test]
     fn test_count_pieces_starting_position() {

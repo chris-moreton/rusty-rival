@@ -461,7 +461,16 @@ pub const TM_LOW_CLOCK_HARD_DIVISOR: u64 = 20;
 /// search plays the move under the low-clock budgets. The lookup reads the
 /// tablebase files and cannot be interrupted; lookups of 45 to 788 ms were
 /// measured on a busy host, and at 5+0 they lost won endings on time.
+/// Above this clock the lookup runs with a deadline
+/// (`TM_ROOT_TB_FALLBACK_RESERVE_MS`).
 pub const TM_ROOT_TB_MIN_CLOCK_MS: u64 = 250;
+/// Root tablebase lookup deadline. The lookup cannot be interrupted, so it has
+/// a deadline: the hard limit less a reserve for searching the move normally
+/// if the tables have not answered. The reserve is this many milliseconds, or
+/// half of the time to the hard limit when that is less. The hard limit is at
+/// most `TM_HARD_MAX_FRACTION` of the clock, so a slow lookup can no longer
+/// outlast the clock.
+pub const TM_ROOT_TB_FALLBACK_RESERVE_MS: u64 = 50;
 pub const TM_STABILITY_THRESHOLD: u8 = 4;
 pub const TM_SCORE_DROP_THRESHOLD: Score = 50;
 pub const TM_SCORE_DROP_EXTEND: f64 = 1.5;
