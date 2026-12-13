@@ -23,6 +23,11 @@ search-width-diagnostics = []
 # (T_<CONST_NAME>) for SPSA tuning. Never enabled in release builds: with the
 # feature off every parameter is the plain constant.
 tune = []
+# Fault injection for testing the root tablebase lookup under a slow disk: with
+# the feature on, every RIVAL_TB_ROOT_DELAY_EVERY-th root lookup (default 1)
+# sleeps RIVAL_TB_ROOT_DELAY_MS milliseconds (default 0) before it reads the
+# tables. Never enabled in release builds.
+tb-delay = []
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

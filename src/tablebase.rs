@@ -347,6 +347,20 @@ pub fn probe_dtz(pos: &Position) -> Option<Score> {
     }
 }
 
+/// Test-only slow disk (`tb-delay` feature): sleep before a root lookup.
+#[cfg(feature = "tb-delay")]
+fn injected_root_delay() {
+    use std::sync::atomic::AtomicU64;
+    static LOOKUPS: AtomicU64 = AtomicU64::new(0);
+    let read = |name: &str, default: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+    let every = read("RIVAL_TB_ROOT_DELAY_EVERY", 1).max(1);
+    let delay_ms = read("RIVAL_TB_ROOT_DELAY_MS", 0);
+    let n = LOOKUPS.fetch_add(1, Ordering::Relaxed) + 1;
+    if delay_ms > 0 && n % every == 0 {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+    }
+}
+
 /// Ask Syzygy for its root move recommendation.
 ///
 /// This deliberately uses `Tablebase::best_move` instead of ranking the DTZ
@@ -358,6 +372,9 @@ pub fn probe_root_move(pos: &Position) -> Option<(String, Score)> {
     if !can_probe(pos) {
         return None;
     }
+
+    #[cfg(feature = "tb-delay")]
+    injected_root_delay();
 
     let tb_guard = TABLEBASE.read().unwrap();
     let tb = tb_guard.as_ref()?;
