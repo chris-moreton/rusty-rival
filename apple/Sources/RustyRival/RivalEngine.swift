@@ -129,7 +129,9 @@ public struct Position: Equatable, Sendable {
 
 /// One search request.
 public final class SearchRequest: @unchecked Sendable {
-    private let engine: RivalEngine
+    /// Weak: a request must not keep its engine alive. Releasing the engine
+    /// frees it and stops its search, after which stop() has nothing to do.
+    private weak var engine: RivalEngine?
     private let id: Int64
     private let box: ResultBox
 
@@ -142,7 +144,7 @@ public final class SearchRequest: @unchecked Sendable {
     /// Asks this request's search to stop. Its result is then `.stopped` with
     /// no move. Does nothing once the result is published.
     public func stop() {
-        engine.stop(id)
+        engine?.stop(id)
     }
 
     /// True once the result is available.
