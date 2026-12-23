@@ -1,0 +1,29 @@
+on: [push, pull_request]
+
+name: UCI protocol
+
+# NET-2203: black-box UCI protocol suite (adapted from the Java engine's) and
+# the perft table, run against the desktop UCI binary.
+jobs:
+  uci-protocol:
+    name: UCI protocol suite and perft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned to reviewed commits: actions/checkout v4.2.2 and the stable
+      # branch of dtolnay/rust-toolchain as of 2026-09-03 (as in build.yml).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+      - name: Build the UCI binary
+        run: cargo build --release -p rusty-rival
+      - name: Install python-chess
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet chess==2.0.0
+      - name: Protocol suite and perft
+        run: '"$RUNNER_TEMP/venv/bin/python" tests/protocol/test_uci.py target/release/rusty-rival'
