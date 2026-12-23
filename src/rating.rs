@@ -2,13 +2,18 @@
 //!
 //! A port of the Java engine's `com.netsensia.rivalchess.engine.rating.PlayerRating`
 //! (`rivalchess-uci` v41.0.0, NET-2093), so the Android and iOS apps share one
-//! implementation. The arithmetic follows the Java code step by step so that both
-//! give bit-identical results; `tests/rating.rs` checks a table of Java outputs.
+//! implementation. The arithmetic follows the Java code step by step, and the
+//! power function is `libm::pow`, a pure-Rust port of the fdlibm `pow` that
+//! Java's `StrictMath.pow` also implements. So the results are bit-identical
+//! to Java's and the same on every platform (Android, iOS, desktop), whatever
+//! the platform's own maths library does. The platform `f64::powf` would differ
+//! in the last bit on about 1 update in 1,600. `tests/rating.rs` checks a table
+//! of Java outputs that includes such inputs.
 //!
 //! Ratings belong to the app's player pool, not to the engine. Keep the unrounded
 //! rating between games and round only when choosing the next opponent.
 //!
-//! This module depends on nothing else in the engine.
+//! This module depends on nothing else in the engine (only the `libm` crate).
 
 use std::fmt;
 
@@ -70,8 +75,9 @@ pub fn update(player: f64, opponent: i32, result: GameResult, games_already_rate
     if !player.is_finite() {
         return Err(RatingError::NonFiniteRating);
     }
-    // Java: 1.0 / (1.0 + StrictMath.pow(10.0, (opponent - player) / 400.0))
-    let expected = 1.0 / (1.0 + 10f64.powf((f64::from(opponent) - player) / 400.0));
+    // Java: 1.0 / (1.0 + StrictMath.pow(10.0, (opponent - player) / 400.0)).
+    // libm::pow (fdlibm), not f64::powf (platform libm): see the module comment.
+    let expected = 1.0 / (1.0 + libm::pow(10.0, (f64::from(opponent) - player) / 400.0));
     let k = if games_already_rated < PLACEMENT_GAMES {
         PLACEMENT_K
     } else {

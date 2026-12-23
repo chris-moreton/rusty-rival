@@ -61,7 +61,10 @@ fn result_from(name: &str) -> GameResult {
 }
 
 /// Every row of the table was computed by the Java engine's `PlayerRating`
-/// (`rivalchess-uci` master aa86c31). Doubles are compared bit for bit.
+/// (`rivalchess-uci` master aa86c31). Doubles are compared bit for bit. The
+/// table ends with 1,224 rows where the platform `pow` (glibc) and Java's
+/// `StrictMath.pow` differ in the last bit, so this test fails if `update`
+/// stops using an fdlibm-exact `pow`.
 #[test]
 fn matches_the_java_engine_bit_for_bit() {
     let table = include_str!("data/player_rating_java.tsv");
@@ -95,7 +98,7 @@ fn matches_the_java_engine_bit_for_bit() {
         }
     }
     assert!(
-        updates > 1000 && opponents > 1000,
+        updates > 3000 && opponents > 2000,
         "table too small: {updates} updates, {opponents} opponents"
     );
 }
