@@ -228,3 +228,16 @@ fn the_game_seed_comes_from_the_base_seed_and_the_first_position() {
     assert_ne!(a, game_seed(8, &get_position(START)));
     assert_ne!(a, game_seed(7, &get_position(SICILIAN)));
 }
+
+#[test]
+fn choose_move_searches_even_with_time_management_on_and_restores_the_flag() {
+    // With time management on, the search would return a single root move
+    // unsearched; a noisy level must still rank by completed depths.
+    let level = Level::raw(2000, 30, 4).unwrap();
+    let mut s = state();
+    s.time_management_active = true;
+    let r = choose_move(&mut get_position(SICILIAN), &mut s, &level, 7);
+    assert!(!r.scan_only && r.depth >= 1, "{r:?}");
+    assert!(s.time_management_active, "the caller's flag is restored");
+    assert_eq!(r, play(SICILIAN, &level, 7), "same choice as with the flag off");
+}

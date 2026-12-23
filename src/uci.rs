@@ -1008,7 +1008,7 @@ fn cmd_ponderhit(search_handle: &mut Option<SearchHandle>) -> Either<String, Opt
 /// rules as the Java engine; `book_allowed` also keeps limited-strength levels
 /// below the book's minimum out once those exist (NET-2200). Only a legal
 /// move is ever returned.
-fn book_move(uci_state: &UciState, search_state: &SearchState, position: &Position, parts: &[&str]) -> Option<String> {
+fn book_move(uci_state: &mut UciState, search_state: &SearchState, position: &Position, parts: &[&str]) -> Option<String> {
     if !uci_state.own_book || uci_state.analyse_mode || search_state.multi_pv > 1 || parts.len() < 2 {
         return None;
     }
@@ -1026,11 +1026,18 @@ fn book_move(uci_state: &UciState, search_state: &SearchState, position: &Positi
     if !book_allowed(uci_state.chess960 || position.castling_960, limit_elo, DEFAULT_BOOK_MIN_ELO) {
         return None;
     }
+    // At a limited level the draw comes from the game seed, so the game stays
+    // reproducible from its seed; at full strength it is random.
+    let random = if uci_state.limit_strength {
+        strength::book_draw(ensure_game_seed(uci_state, position), position)
+    } else {
+        rand::random::<f64>()
+    };
     let book: &PolyglotBook = match &uci_state.book_file {
         Some(book) => book,
         None => PolyglotBook::bundled(),
     };
-    book.choose(&get_fen(position), BookSelection::WeightedRandom, rand::random::<f64>(), |m| {
+    book.choose(&get_fen(position), BookSelection::WeightedRandom, random, |m| {
         is_legal_move(position, m)
     })
 }
@@ -1046,15 +1053,7 @@ fn book_info(mv: &str) -> String {
 /// can be reproduced from the base seed and its PGN. `go nodes N` lowers the
 /// budget (never below the floor); clock, depth and mate values are ignored.
 fn limited_level(uci_state: &mut UciState, position: &Position, parts: &[&str]) -> (strength::Level, u64) {
-    let seed = match uci_state.limit_game_seed {
-        Some(seed) => seed,
-        None => {
-            let seed = strength::game_seed(uci_state.limit_base_seed, position);
-            uci_state.limit_game_seed = Some(seed);
-            println!("info string strength game seed {} base {}", seed, uci_state.limit_base_seed);
-            seed
-        }
-    };
+    let seed = ensure_game_seed(uci_state, position);
     let mut level = match uci_state.limit_params {
         Some(level) => level,
         None => strength::Level::from_elo(uci_state.uci_elo, seed).expect("UCI_Elo is validated when set"),
@@ -1064,6 +1063,34 @@ fn limited_level(uci_state: &mut UciState, position: &Position, parts: &[&str]) 
         level.nodes = level.nodes.min(asked).max(strength::MIN_NODES);
     }
     (level, seed)
+}
+
+/// This game's seed: derived at its first limited search (or limited book
+/// move) after `ucinewgame` from the base seed and that position's key, and
+/// announced once. `Rival_LimitSeed` 0 (the default) draws the base at random
+/// for each game, in the option's range, and announces it too, so setting
+/// `Rival_LimitSeed` to the announced base replays the game.
+fn ensure_game_seed(uci_state: &mut UciState, position: &Position) -> u64 {
+    if let Some(seed) = uci_state.limit_game_seed {
+        return seed;
+    }
+    let drawn = uci_state.limit_base_seed == 0;
+    let base = if drawn {
+        rand::random::<u64>() % 2_147_483_647 + 1
+    } else {
+        uci_state.limit_base_seed
+    };
+    let seed = strength::game_seed(base, position);
+    uci_state.limit_game_seed = Some(seed);
+    uci_state.limit_game_base = Some(base);
+    println!("info string strength game seed {} base {}", seed, base);
+    if drawn {
+        println!(
+            "info string strength base seed drawn at random (Rival_LimitSeed 0); set Rival_LimitSeed to {} to replay",
+            base
+        );
+    }
+    seed
 }
 
 /// The info lines for a limited move: one search line, and the game's running
@@ -1104,6 +1131,7 @@ fn finish_limited_game(uci_state: &mut UciState) {
         println!("info string strength game summary scan {} searched {}", scan, searched);
     }
     uci_state.limit_game_seed = None;
+    uci_state.limit_game_base = None;
 }
 
 fn format_bestmove(mv: u32, search_state: &SearchState) -> String {
