@@ -1,5 +1,5 @@
 //! `RivalEngine::inspect_position` against the Java engine (NET-2199): FEN,
-//! game state and legal moves for 1,066 lines (random games from orthodox,
+//! game state and legal moves for 1,084 lines (random games from orthodox,
 //! tactical and Chess960 starts, and one line per rule), as the Java facade
 //! (rivalchess-uci v41.0.0, master a0c2360) answered them. See
 //! `examples/crosscheck.rs` and `tools/java-crosscheck/` to regenerate.

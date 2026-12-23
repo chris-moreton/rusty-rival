@@ -18,6 +18,24 @@ r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1|0|e1h1|ERROR
 4k3/8/8/8/8/8/8/5K1R w H - 0 1|1|f1g1|4k3/8/8/8/8/8/8/6KR b - - 1 1|PLAYING|e8d7 e8d8 e8e7 e8f7 e8f8
 7k/P7/8/8/8/8/8/4K3 w - - 0 1|0|a7a8n|N6k/8/8/8/8/8/8/4K3 b - - 0 1|INSUFFICIENT_MATERIAL|h8g7 h8g8 h8h7
 rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1|0|e7e5 g1f3|rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2|PLAYING|a7a5 a7a6 b7b5 b7b6 b8a6 b8c6 c7c5 c7c6 d7d5 d7d6 d8e7 d8f6 d8g5 d8h4 e8e7 f7f5 f7f6 f8a3 f8b4 f8c5 f8d6 f8e7 g7g5 g7g6 g8e7 g8f6 g8h6 h7h5 h7h6
+4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1|1||ERROR
+4k3/8/8/8/8/8/8/4K3 w HAha - 0 1|1||ERROR
+4k3/8/8/8/8/8/8/4K2R w A - 0 1|1||ERROR
+4k3/8/8/8/8/8/8/R3K2R w B - 0 1|1||ERROR
+bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w Gg - 2 9|1||ERROR
+r3k2r/8/8/8/8/8/8/R3K2R w KK - 0 1|1||ERROR
+r3k2r/8/8/8/8/8/8/R3K2R w HK - 0 1|1||ERROR
+r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1|1||r3k2r/8/8/8/8/8/8/R3K2R w HAha - 0 1|PLAYING|a1a2 a1a3 a1a4 a1a5 a1a6 a1a7 a1a8 a1b1 a1c1 a1d1 e1a1 e1d1 e1d2 e1e2 e1f1 e1f2 e1h1 h1f1 h1g1 h1h2 h1h3 h1h4 h1h5 h1h6 h1h7 h1h8
+r3k2r/8/8/8/8/8/8/1R2K2R w KQkq - 0 1|1||r3k2r/8/8/8/8/8/8/1R2K2R w HBha - 0 1|PLAYING|b1a1 b1b2 b1b3 b1b4 b1b5 b1b6 b1b7 b1b8 b1c1 b1d1 e1b1 e1d1 e1d2 e1e2 e1f1 e1f2 e1h1 h1f1 h1g1 h1h2 h1h3 h1h4 h1h5 h1h6 h1h7 h1h8
+r3k2r/8/8/8/8/8/8/1R2K2R w HBha - 0 1|1||r3k2r/8/8/8/8/8/8/1R2K2R w HBha - 0 1|PLAYING|b1a1 b1b2 b1b3 b1b4 b1b5 b1b6 b1b7 b1b8 b1c1 b1d1 e1b1 e1d1 e1d2 e1e2 e1f1 e1f2 e1h1 h1f1 h1g1 h1h2 h1h3 h1h4 h1h5 h1h6 h1h7 h1h8
+4k3/8/8/8/8/8/8/4KRR1 w K - 0 1|1||4k3/8/8/8/8/8/8/4KRR1 w G - 0 1|PLAYING|e1d1 e1d2 e1e2 e1f2 f1f2 f1f3 f1f4 f1f5 f1f6 f1f7 f1f8 g1g2 g1g3 g1g4 g1g5 g1g6 g1g7 g1g8 g1h1
+4k3/8/8/8/8/8/8/4KRR1 w F - 0 1|1||4k3/8/8/8/8/8/8/4KRR1 w F - 0 1|PLAYING|e1d1 e1d2 e1e2 e1f2 f1f2 f1f3 f1f4 f1f5 f1f6 f1f7 f1f8 g1g2 g1g3 g1g4 g1g5 g1g6 g1g7 g1g8 g1h1
+4k3/8/8/8/8/8/8/RK5R w AH - 0 1|1||4k3/8/8/8/8/8/8/RK5R w HA - 0 1|PLAYING|a1a2 a1a3 a1a4 a1a5 a1a6 a1a7 a1a8 b1a1 b1a2 b1b2 b1c1 b1c2 b1h1 h1c1 h1d1 h1e1 h1f1 h1g1 h1h2 h1h3 h1h4 h1h5 h1h6 h1h7 h1h8
+4k3/8/8/8/8/8/4K3/R6R w HA - 0 1|1||ERROR
+rkrbqnnb/pppppppp/8/8/8/8/PPPPPPPP/RKRBQNNB w CAca - 0 1|1||rkrbqnnb/pppppppp/8/8/8/8/PPPPPPPP/RKRBQNNB w CAca - 0 1|PLAYING|a2a3 a2a4 b2b3 b2b4 c2c3 c2c4 d2d3 d2d4 e2e3 e2e4 f1e3 f1g3 f2f3 f2f4 g1f3 g1h3 g2g3 g2g4 h2h3 h2h4
+4k3/8/8/8/8/8/8/4K3 w - - -0 1|0||4k3/8/8/8/8/8/8/4K3 w - - 0 1|INSUFFICIENT_MATERIAL|e1d1 e1d2 e1e2 e1f1 e1f2
+4k3/8/8/8/8/8/8/4K3 w - - +3 5|0||4k3/8/8/8/8/8/8/4K3 w - - 3 5|INSUFFICIENT_MATERIAL|e1d1 e1d2 e1e2 e1f1 e1f2
+4k3/8/8/8/8/8/8/4K3 w - - -1 1|0||ERROR
 not a fen|0||ERROR
 8/8/8/8/8/8/8/8 w - - 0 1|0||ERROR
 P6k/8/8/8/8/8/8/K7 w - - 0 1|0||ERROR

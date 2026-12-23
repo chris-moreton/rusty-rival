@@ -84,11 +84,15 @@ The details match Java:
 - FEN rules, move-token rules, game-state precedence, insufficient material, repetition (with en passant
   rights) and the FEN written by `inspect_position` all follow Java.
 
-`tests/crosscheck.rs` compares `inspect_position` with the Java engine on 1,066 lines. See
+`tests/crosscheck.rs` compares `inspect_position` with the Java engine on 1,084 lines. See
 `tools/java-crosscheck/`.
 
 Differences from Java:
-- An orthodox castle written king-takes-rook (`e1h1`) is accepted; Java accepts it only in Chess960.
+- Both castling spellings are accepted in both modes, as NET-2199 asks:
+  - an orthodox castle written king-takes-rook (`e1h1`) with `chess960` off, which Java rejects;
+  - with `chess960` on, an orthodox spelling that cannot be a king step (`e1g1` with the rook on h1 and
+    nothing between, `e1c1` castling with a b1 rook). Java rejects these too.
+  Where the two spellings could mean different moves (`f1g1` beside a rook on h1), the king step wins, as in Java.
 - The score is given whenever an iteration completed. Java leaves it out when its search was aborted.
 - Strength levels (NET-2200) and the opening book (NET-2201) are not wired in yet. `set_strength_elo` checks
   and records the level, and searches play at full strength until then.

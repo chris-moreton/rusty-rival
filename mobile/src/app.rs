@@ -185,10 +185,71 @@ impl Inner {
         }
     }
 
-    fn engine(&mut self) -> &mut Engine {
-        self.engine.as_mut().expect("engine is present while idle")
+    /// The engine, made afresh if the last one was lost (a worker that
+    /// failed, or a search thread that could not be started).
+    fn engine(&mut self) -> Result<&mut Engine, EngineError> {
+        if self.engine.is_none() {
+            self.engine = Some(Engine::new(self.config.clone())?);
+        }
+        Ok(self.engine.as_mut().expect("just made"))
     }
 }
+
+/// Hands a request's result and the engine back on every way out of the
+/// worker thread: through `publish` when the search returns, or from `drop`
+/// if anything on the worker panics, as Java's `finally` does. Without it a
+/// failed worker would leave the engine busy for ever and `wait` blocked.
+struct Publisher {
+    shared: Arc<Shared>,
+    job: Arc<Job>,
+    engine: Option<Engine>,
+    published: bool,
+    on_done: Option<Box<dyn FnOnce(Outcome) + Send>>,
+}
+
+impl Publisher {
+    fn engine(&mut self) -> &mut Engine {
+        self.engine.as_mut().expect("the worker owns the engine until it publishes")
+    }
+
+    /// Publish under the engine lock, as Java does: a stop that got in before
+    /// this point turns the result into STOPPED.
+    /// Then calls the request's callback, if it has one, with the result.
+    fn publish(&mut self, searched: Outcome) {
+        let outcome = {
+            let mut inner = self.shared.lock();
+            let outcome = if searched.is_ok() && self.job.stopped.load(Ordering::SeqCst) {
+                Ok(SearchResult::without_move(Status::Stopped))
+            } else {
+                searched
+            };
+            // `None` after a failure: the next call makes a new engine.
+            inner.engine = self.engine.take();
+            inner.active = None;
+            *lock(&self.job.result) = Some(outcome.clone());
+            outcome
+        };
+        self.published = true;
+        self.job.done.notify_all();
+        if let Some(on_done) = self.on_done.take() {
+            on_done(outcome);
+        }
+    }
+}
+
+impl Drop for Publisher {
+    fn drop(&mut self) {
+        if !self.published {
+            // Its tables may be half-written: do not hand this engine back.
+            self.engine = None;
+            self.publish(Err(EngineError::Internal("the search thread failed".to_string())));
+        }
+    }
+}
+
+/// Makes the next worker panic after its search, to test `Publisher`.
+#[cfg(test)]
+static PANIC_IN_NEXT_WORKER: AtomicBool = AtomicBool::new(false);
 
 impl RivalEngine {
     /// The standard start position.
@@ -250,7 +311,7 @@ impl RivalEngine {
     pub fn new_game(&self) -> Result<(), EngineError> {
         let mut inner = self.shared.lock();
         inner.require_idle()?;
-        inner.engine().new_game()?;
+        inner.engine()?.new_game()?;
         inner.game_seed = inner.random.next_u64();
         Ok(())
     }
@@ -310,7 +371,8 @@ impl RivalEngine {
             result: Mutex::new(None),
             done: Condvar::new(),
         });
-        let mut engine = inner.engine.take().expect("engine is present while idle");
+        inner.engine()?;
+        let engine = inner.engine.take();
         let limits = SearchLimits {
             move_time_ms: Some(search_budget_ms(move_time_ms)),
             ..SearchLimits::default()
@@ -322,31 +384,27 @@ impl RivalEngine {
             .name("rival-search".to_string())
             .stack_size(SEARCH_STACK_BYTES)
             .spawn(move || {
+                let stop = worker_job.stop.clone();
+                let mut publisher = Publisher {
+                    shared,
+                    job: worker_job,
+                    engine,
+                    published: false,
+                    on_done,
+                };
                 let searched = if legal.is_empty() {
                     Ok(SearchResult::without_move(Status::NoLegalMove))
                 } else {
-                    engine
-                        .search_here(line.position, line.history, chess960, &limits, worker_job.stop.clone())
+                    publisher
+                        .engine()
+                        .search_here(line.position, line.history, chess960, &limits, stop)
                         .map(|outcome| to_result(outcome, &legal))
                 };
-                let outcome = {
-                    // Publish under the engine lock, as Java does: a stop that got
-                    // in before this point turns the result into STOPPED.
-                    let mut inner = shared.lock();
-                    let outcome = if worker_job.stopped.load(Ordering::SeqCst) {
-                        Ok(SearchResult::without_move(Status::Stopped))
-                    } else {
-                        searched
-                    };
-                    inner.engine = Some(engine);
-                    inner.active = None;
-                    *lock(&worker_job.result) = Some(outcome.clone());
-                    outcome
-                };
-                worker_job.done.notify_all();
-                if let Some(on_done) = on_done {
-                    on_done(outcome);
+                #[cfg(test)]
+                if PANIC_IN_NEXT_WORKER.swap(false, Ordering::SeqCst) {
+                    panic!("test: worker panic outside the search");
                 }
+                publisher.publish(searched);
             });
         match spawned {
             Ok(_) => {
@@ -357,9 +415,8 @@ impl RivalEngine {
                 })
             }
             Err(e) => {
-                // The closure, and the engine in it, was dropped: make a new one.
-                let config = inner.config.clone();
-                inner.engine = Some(Engine::new(config)?);
+                // The closure, and the engine in it, was dropped; `engine()`
+                // makes a new one on the next call.
                 Err(EngineError::Internal(format!("cannot start the search thread: {}", e)))
             }
         }
@@ -447,6 +504,32 @@ impl Random {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_that_panics_outside_the_search_leaves_the_engine_usable() {
+        let e = RivalEngine::new().unwrap();
+        PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
+        let request = e.start_search(START_FEN, &[], false, 50).unwrap();
+        assert!(matches!(request.wait(), Err(EngineError::Internal(_))));
+        assert!(request.is_done());
+        // Idle again, with a new engine: every call works.
+        e.new_game().unwrap();
+        e.set_strength_elo(1500).unwrap();
+        e.clear_strength_limit().unwrap();
+        assert_eq!(e.inspect_position(START_FEN, &[], false).unwrap().legal_moves.len(), 20);
+        let next = e.start_search(START_FEN, &["e2e4"], false, 50).unwrap().wait().unwrap();
+        assert_eq!(next.status, Status::Move);
+
+        // The callback form gets the error too. (One test for both: the
+        // panic switch is process-wide.)
+        let (tx, rx) = std::sync::mpsc::channel();
+        PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
+        e.start_search_with_callback(START_FEN, &[], false, 50, move |r| tx.send(r).unwrap())
+            .unwrap();
+        let result = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert!(matches!(result, Err(EngineError::Internal(_))));
+        assert!(e.new_game().is_ok());
+    }
 
     #[test]
     fn the_search_budget_keeps_a_margin_of_at_most_half() {
