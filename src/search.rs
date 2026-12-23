@@ -595,7 +595,12 @@ pub fn iterative_deepening_c960<const C960: bool>(
                 // Fall through to normal search.
             } else {
                 if search_state.thread_id == 0 {
-                    println!("info depth 1 score cp {} pv {}", best_score, uci_notation_move(best_move));
+                    println!(
+                        "info depth 1 score cp {}{} pv {}",
+                        best_score,
+                        crate::utils::wdl_field(search_state, best_score),
+                        uci_notation_move(best_move)
+                    );
                 }
                 return best_move;
             }
