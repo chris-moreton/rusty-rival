@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Installs the R8-minified release build of minified-app on the connected
+# emulator or device, launches it and waits for its RIVAL_R8_CHECK result.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+adb="${ANDROID_HOME:?}/platform-tools/adb"
+apk="$here/build/outputs/apk/release/minified-app-release.apk"
+"$adb" install -r "$apk"
+run="run$(date +%s%N)"
+"$adb" shell am force-stop com.netsensia.rivalchess.r8check
+"$adb" shell am start -n com.netsensia.rivalchess.r8check/.CheckActivity -e run "$run"
+for _ in $(seq 1 120); do
+    log="$("$adb" logcat -d -s RIVAL_R8_CHECK:* | grep -F "$run" || true)"
+    if grep -q "RESULT ok" <<<"$log"; then
+        echo "$log"
+        exit 0
+    fi
+    if grep -q "RESULT FAILED" <<<"$log"; then
+        echo "$log"
+        "$adb" logcat -d | grep -A20 "RIVAL_R8_CHECK" | head -60
+        exit 1
+    fi
+    sleep 1
+done
+echo "minified-app: no result after 120 s" >&2
+"$adb" logcat -d | tail -100
+exit 1

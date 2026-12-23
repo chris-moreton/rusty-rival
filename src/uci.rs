@@ -1,8 +1,11 @@
+use crate::book::{book_allowed, BookSelection, PolyglotBook, DEFAULT_BOOK_MIN_ELO};
 use crate::engine_constants::{
     HASH_SIZE_MB, TM_BUDGET_FLOOR_MS, TM_DEFAULT_MOVES_TO_GO, TM_HARD_FACTOR, TM_HARD_MAX_FRACTION, TM_LOW_CLOCK_HARD_DIVISOR,
     TM_LOW_CLOCK_SOFT_DIVISOR, TM_ROOT_TB_MIN_CLOCK_MS, TM_SOFT_FACTOR,
 };
+use crate::strength;
 use crate::tablebase::init_tablebase;
+use crate::utils::format_uci_score;
 
 use either::{Either, Left, Right};
 
@@ -10,7 +13,7 @@ use regex::Regex;
 use std::cmp::{max, min};
 use std::ops::Add;
 use std::process::exit;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -97,6 +100,7 @@ pub fn run_command_sync(uci_state: &mut UciState, search_state: &mut SearchState
         "go" => cmd_go_sync(uci_state, search_state, parts),
         "ucinewgame" => {
             // Simplified ucinewgame for sync mode (no search handle needed)
+            finish_limited_game(uci_state);
             search_state.nodes = 0;
             search_state.synced_nodes = 0;
             search_state.sel_depth = 0;
@@ -195,6 +199,36 @@ fn cmd_go_sync(uci_state: &mut UciState, search_state: &mut SearchState, parts: 
     search_state.nodes_limit = u64::MAX;
     set_stop(&search_state.stop, false);
     search_state.stop_reason.store(StopReason::None as u8, Ordering::Relaxed);
+
+    if let Some(mv) = book_move(uci_state, search_state, &get_position(uci_state.fen.trim()), &parts) {
+        if search_state.show_info {
+            println!("{}", book_info(&mv));
+        }
+        return Right(Some(format!("bestmove {}", mv)));
+    }
+
+    if uci_state.limit_strength && t != "perft" {
+        let mut position = get_position(uci_state.fen.trim());
+        let (level, seed) = limited_level(uci_state, &position, &parts);
+        let end = Instant::now().add(Duration::from_secs(86400));
+        search_state.end_time = end;
+        search_state.soft_time_limit = end;
+        search_state.original_soft_time_limit = end;
+        search_state.time_management_active = false;
+        search_state.search_moves = parse_searchmoves(&parts.join(" "), &position);
+        let started = Instant::now();
+        let r = strength::choose_move(&mut position, search_state, &level, seed);
+        search_state.search_moves = None;
+        if r.mv == 0 {
+            return Right(Some("bestmove (none)".to_string()));
+        }
+        let (scan, searched) = count_limited_move(&uci_state.limit_scan_moves, &uci_state.limit_searched_moves, &r);
+        if search_state.show_info {
+            let hashfull = search_state.hash_table.hashfull();
+            println!("{}", limited_info(&r, started.elapsed().as_millis(), hashfull, scan, searched));
+        }
+        return Right(Some(format!("bestmove {}", uci_notation_move(r.mv))));
+    }
 
     match t {
         "perft" => {
@@ -328,6 +362,7 @@ pub fn run_command(
             if let Some(handle) = search_handle.take() {
                 handle.stop_and_wait(search_state);
             }
+            finish_limited_game(uci_state);
             exit(0)
         }
         "mvm" => cmd_mvm(search_state, parts),
@@ -558,6 +593,12 @@ fn cmd_go(
         return Right(None);
     }
 
+    if let Some(mv) = book_move(uci_state, search_state, &get_position(uci_state.fen.trim()), &parts) {
+        println!("{}", book_info(&mv));
+        println!("bestmove {}", mv);
+        return Right(None);
+    }
+
     // Parse go parameters
     // Note: end_time is calculated here (before clone/spawn) to ensure we don't
     // exceed tournament time limits. The clone is now fast (Arc-based hash table)
@@ -658,6 +699,21 @@ fn cmd_go(
     // Clone position for the search thread
     let position = get_position(uci_state.fen.trim());
 
+    // Limited strength (NET-2200): one thread, a node budget instead of a
+    // clock, a deadline only as a backstop; `stop` still answers.
+    let limited = if uci_state.limit_strength {
+        Some(limited_level(uci_state, &position, &parts))
+    } else {
+        None
+    };
+    let (end_time, soft_time_limit, tm_active, ponder_soft, ponder_hard) = if limited.is_some() {
+        let end = Instant::now().add(Duration::from_secs(86400));
+        // A ponderhit installs the same far deadline, never a stop-now one.
+        (end, end, false, 86_400_000u64, 86_400_000u64)
+    } else {
+        (end_time, soft_time_limit, tm_active, ponder_soft, ponder_hard)
+    };
+
     // tm_active is true only for a clock-managed, non-ponder search, which is
     // the only kind that takes the root tablebase shortcut.
     let root_tb_probe = root_tb_probe_allowed(
@@ -696,7 +752,7 @@ fn cmd_go(
     let ponder_soft_ms = Arc::new(AtomicU64::new(ponder_soft));
     let ponder_hard_ms = Arc::new(AtomicU64::new(ponder_hard));
 
-    let num_threads = uci_state.threads;
+    let num_threads = if limited.is_some() { 1 } else { uci_state.threads };
     search_state.limit_worker_buffers(num_threads);
     let mut handles = Vec::with_capacity(num_threads);
 
@@ -779,7 +835,13 @@ fn cmd_go(
         // thread 0 then holds the bestmove back (NET-2203). The clock path is
         // deliberately left exactly as it was.
         let ponder_waits = is_ponder && !(parts.contains(&"wtime") || parts.contains(&"btime"));
+        // A limited search is node-bound: under ponder or infinite (or a bare
+        // go) it holds its bestmove until ponderhit or stop, clock or not.
+        let ponder_waits = ponder_waits || (limited.is_some() && (is_ponder || t == "infinite" || parts.len() < 2));
         let thread_ponder_released = ponder_released.clone();
+        let thread_limited = limited;
+        let thread_scan_moves = uci_state.limit_scan_moves.clone();
+        let thread_searched_moves = uci_state.limit_searched_moves.clone();
 
         let handle = thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -790,7 +852,27 @@ fn cmd_go(
                 // Catch a panic in the search so thread 0 still emits a bestmove
                 // (a silent search thread = time forfeit for the whole game).
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let mv = iterative_deepening(&mut thread_position, max_depth, &mut thread_search_state, start_depth);
+                    let mv = match thread_limited {
+                        Some((level, seed)) => {
+                            let started = Instant::now();
+                            let r = strength::choose_move(&mut thread_position, &mut thread_search_state, &level, seed);
+                            if r.mv != 0 {
+                                let (scan, searched) = count_limited_move(&thread_scan_moves, &thread_searched_moves, &r);
+                                println!(
+                                    "{}",
+                                    limited_info(
+                                        &r,
+                                        started.elapsed().as_millis(),
+                                        thread_search_state.hash_table.hashfull(),
+                                        scan,
+                                        searched
+                                    )
+                                );
+                            }
+                            r.mv
+                        }
+                        None => iterative_deepening(&mut thread_position, max_depth, &mut thread_search_state, start_depth),
+                    };
                     (mv, thread_search_state)
                 }));
                 if thread_id == 0 {
@@ -920,6 +1002,110 @@ fn cmd_ponderhit(search_handle: &mut Option<SearchHandle>) -> Either<String, Opt
     Right(None)
 }
 
+/// The opening-book reply for `go`, if `OwnBook` is on and nothing rules the
+/// book out (NET-2201): never for analysis, pondering, `go infinite` (or a
+/// bare `go`), `go mate`, `searchmoves`, MultiPV above 1 or Chess960, the same
+/// rules as the Java engine; `book_allowed` also keeps limited-strength levels
+/// below the book's minimum out once those exist (NET-2200). Only a legal
+/// move is ever returned.
+fn book_move(uci_state: &UciState, search_state: &SearchState, position: &Position, parts: &[&str]) -> Option<String> {
+    if !uci_state.own_book || uci_state.analyse_mode || search_state.multi_pv > 1 || parts.len() < 2 {
+        return None;
+    }
+    if parts
+        .iter()
+        .any(|p| matches!(*p, "ponder" | "infinite" | "searchmoves" | "mate" | "perft"))
+    {
+        return None;
+    }
+    // At a limited level the book follows the level's Elo (no book below the
+    // minimum); a raw calibration level (Rival_LimitParams) never uses it.
+    let limit_elo = uci_state
+        .limit_strength
+        .then(|| if uci_state.limit_params.is_some() { 0 } else { uci_state.uci_elo });
+    if !book_allowed(uci_state.chess960 || position.castling_960, limit_elo, DEFAULT_BOOK_MIN_ELO) {
+        return None;
+    }
+    let book: &PolyglotBook = match &uci_state.book_file {
+        Some(book) => book,
+        None => PolyglotBook::bundled(),
+    };
+    book.choose(&get_fen(position), BookSelection::WeightedRandom, rand::random::<f64>(), |m| {
+        is_legal_move(position, m)
+    })
+}
+
+/// The `info` line for a book reply: no score, no search (as the Java engine).
+fn book_info(mv: &str) -> String {
+    format!("info depth 0 nodes 0 time 0 pv {}", mv)
+}
+
+/// The level and game seed for a limited `go` (NET-2200). The game seed is
+/// derived at the first limited search after `ucinewgame` from
+/// `Rival_LimitSeed` and that position's key, and announced once, so a game
+/// can be reproduced from the base seed and its PGN. `go nodes N` lowers the
+/// budget (never below the floor); clock, depth and mate values are ignored.
+fn limited_level(uci_state: &mut UciState, position: &Position, parts: &[&str]) -> (strength::Level, u64) {
+    let seed = match uci_state.limit_game_seed {
+        Some(seed) => seed,
+        None => {
+            let seed = strength::game_seed(uci_state.limit_base_seed, position);
+            uci_state.limit_game_seed = Some(seed);
+            println!("info string strength game seed {} base {}", seed, uci_state.limit_base_seed);
+            seed
+        }
+    };
+    let mut level = match uci_state.limit_params {
+        Some(level) => level,
+        None => strength::Level::from_elo(uci_state.uci_elo, seed).expect("UCI_Elo is validated when set"),
+    };
+    if parts.contains(&"nodes") {
+        let asked = extract_go_param("nodes", &parts.join(" "), u64::MAX);
+        level.nodes = level.nodes.min(asked).max(strength::MIN_NODES);
+    }
+    (level, seed)
+}
+
+/// The info lines for a limited move: one search line, and the game's running
+/// totals of moves decided by the root scan alone and with a completed depth.
+fn limited_info(r: &strength::StrengthResult, elapsed_ms: u128, hashfull: u32, scan: u32, searched: u32) -> String {
+    let nps = u128::from(r.nodes) * 1000 / elapsed_ms.max(1);
+    format!(
+        "info depth {} seldepth {} multipv 1 score {} nodes {} nps {} hashfull {} time {} pv {}\ninfo string strength move {} game scan {} searched {}",
+        r.depth,
+        r.depth,
+        format_uci_score(r.score),
+        r.nodes,
+        nps,
+        hashfull,
+        elapsed_ms,
+        uci_notation_move(r.mv),
+        if r.scan_only { "scan".to_string() } else { format!("depth {}", r.depth) },
+        scan,
+        searched
+    )
+}
+
+/// Count a limited move in the game's totals; returns the new totals.
+fn count_limited_move(scan_moves: &AtomicU32, searched_moves: &AtomicU32, r: &strength::StrengthResult) -> (u32, u32) {
+    if r.scan_only {
+        scan_moves.fetch_add(1, Ordering::Relaxed);
+    } else {
+        searched_moves.fetch_add(1, Ordering::Relaxed);
+    }
+    (scan_moves.load(Ordering::Relaxed), searched_moves.load(Ordering::Relaxed))
+}
+
+/// At `ucinewgame` and `quit`: the finished game's totals, then reset.
+fn finish_limited_game(uci_state: &mut UciState) {
+    let scan = uci_state.limit_scan_moves.swap(0, Ordering::Relaxed);
+    let searched = uci_state.limit_searched_moves.swap(0, Ordering::Relaxed);
+    if scan + searched > 0 {
+        println!("info string strength game summary scan {} searched {}", scan, searched);
+    }
+    uci_state.limit_game_seed = None;
+}
+
 fn format_bestmove(mv: u32, search_state: &SearchState) -> String {
     // Written in the calling thread's notation: the search thread sets it
     // before searching, the sync path inherits the UCI thread's setting
@@ -1035,6 +1221,13 @@ option name Ponder type check default false
 option name Move Overhead type spin default 10 min 0 max 5000
 option name UCI_ShowWDL type check default false
 option name UCI_Chess960 type check default false
+option name OwnBook type check default false
+option name BookFile type string default <empty>
+option name UCI_AnalyseMode type check default false
+option name UCI_LimitStrength type check default false
+option name UCI_Elo type spin default 1600 min 400 max 2800
+option name Rival_LimitParams type string default auto
+option name Rival_LimitSeed type spin default 0 min 0 max 2147483647
 {}uciok",
         env!("CARGO_PKG_VERSION"),
         HASH_SIZE_MB,
@@ -1128,6 +1321,89 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                     Left("usage: setoption name Threads value <N>".parse().unwrap())
                 }
             }
+            "ownbook" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    uci_state.own_book = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
+            "uci_analysemode" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    uci_state.analyse_mode = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
+            // A Polyglot .bin file replaces the bundled book; an empty value or
+            // `<empty>` goes back to it. A file that cannot be read or is not a
+            // Polyglot book is reported and the current book is kept.
+            "bookfile" => {
+                let path = if parts.len() >= 5 && parts[3] == "value" {
+                    parts[4..].join(" ")
+                } else {
+                    String::new()
+                };
+                if path.is_empty() || path == "<empty>" {
+                    uci_state.book_file = None;
+                    return Right(None);
+                }
+                match PolyglotBook::load(&path) {
+                    Ok(book) => {
+                        println!("info string Loaded opening book {} ({} entries)", path, book.len());
+                        uci_state.book_file = Some(Arc::new(book));
+                        Right(None)
+                    }
+                    Err(e) => Left(format!("Failed to load opening book {}: {}", path, e)),
+                }
+            }
+            "uci_limitstrength" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    uci_state.limit_strength = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
+            "uci_elo" => match parts.get(4).and_then(|v| v.parse::<i32>().ok()) {
+                Some(elo) if parts[3] == "value" && (strength::MIN_ELO..=strength::MAX_ELO).contains(&elo) => {
+                    uci_state.uci_elo = elo;
+                    Right(None)
+                }
+                _ => Left(format!("UCI_Elo must be between {} and {}", strength::MIN_ELO, strength::MAX_ELO)),
+            },
+            // Calibration only: `nodes,temperature,candidates`, or `auto` for UCI_Elo.
+            "rival_limitparams" => {
+                let value = if parts.len() >= 5 && parts[3] == "value" {
+                    parts[4..].join("")
+                } else {
+                    String::new()
+                };
+                if value.eq_ignore_ascii_case("auto") {
+                    uci_state.limit_params = None;
+                    return Right(None);
+                }
+                let fields: Vec<&str> = value.split(',').collect();
+                let level = match fields.as_slice() {
+                    [n, t, k] => match (n.parse::<u64>(), t.parse::<u32>(), k.parse::<u8>()) {
+                        (Ok(n), Ok(t), Ok(k)) => strength::Level::raw(n, t, k).ok(),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match level {
+                    Some(level) => {
+                        uci_state.limit_params = Some(level);
+                        Right(None)
+                    }
+                    None => {
+                        Left("Rival_LimitParams must be auto or nodes,temperature,candidates (300..=2000000, 0..=1000, 1..=32)".to_string())
+                    }
+                }
+            }
+            "rival_limitseed" => match parts.get(4).and_then(|v| v.parse::<u64>().ok()) {
+                Some(seed) if parts[3] == "value" => {
+                    uci_state.limit_base_seed = seed;
+                    Right(None)
+                }
+                _ => Left("Rival_LimitSeed must be a number".to_string()),
+            },
             "syzygypath" => {
                 // Handle path with spaces by joining everything after "value"
                 if parts.len() >= 5 && parts[3] == "value" {
@@ -1234,6 +1510,7 @@ fn cmd_ucinewgame(
     if let Some(handle) = search_handle.take() {
         handle.stop_and_wait(search_state);
     }
+    finish_limited_game(uci_state);
 
     search_state.nodes = 0;
 

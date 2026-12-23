@@ -27,6 +27,13 @@ cd android
 ./check-host.sh                                   # the Java API on a desktop JVM, no emulator
 ```
 
+`minified-app/` is a consumer app whose release build is shrunk and obfuscated by R8. Build it with
+`./gradlew :minified-app:assembleRelease`, then run `minified-app/run-check.sh`. It installs the app on the
+running emulator or device, launches it, and reads its `RIVAL_R8_CHECK` result from the log. The app runs a
+search, a stop, a callback, the book, a refused FEN and a rating. It passes only if the AAR's consumer rules
+keep everything the native library calls through JNI. With the rules removed it fails with a
+`NoSuchMethodError` for `RivalEngine$Job.complete`.
+
 `check-host.sh` runs `examples/RivalAppExample.java`, the Java engine's worked example, unchanged.
 
 ## Differences from the Java engine

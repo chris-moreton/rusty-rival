@@ -8,10 +8,8 @@ malformed move fails the run.
 Usage: python3 tests/protocol/test_uci.py target/release/rusty-rival
 Requires python-chess (`pip install chess==2.0.0`).
 
-Sections still to come, as the work that adds them lands (see the NET-2203 audit):
-  - a Chess960 castling right with no rook rejected.
-  - Exact `go nodes N` (node-limit precision).
-  - OwnBook / BookFile / UCI_AnalyseMode (NET-2201 part 2) and UCI_LimitStrength / UCI_Elo (NET-2200).
+Covered by Rust tests rather than here: exact `go nodes N` (tests/exact_node_limit.rs) and the castling field
+of a Chess960 FEN (tests/chess960_castling_field.rs). Still to come: UCI_LimitStrength / UCI_Elo (NET-2200).
 """
 import argparse
 import queue
@@ -25,6 +23,7 @@ from pathlib import Path
 import chess
 
 PERFT_FILE = Path(__file__).with_name("perft.txt")
+BOOK_FILE = Path(__file__).resolve().parents[2] / "books" / "rival-book.bin"
 
 
 class Driver:
@@ -321,6 +320,75 @@ def no_legal_move(d):
     d.finish({"h2h3"})
 
 
+def own_book(d):
+    """OwnBook (off by default): a book reply is one score-less `info depth 0 nodes 0` line and a legal move
+    that python-chess's own Polyglot reader finds in the bundled book; skipped for infinite, ponder and
+    UCI_AnalyseMode (the rest of the skip rules are in tests/own_book.rs)."""
+    import chess.polyglot
+    d.pos()
+    d.send("go depth 3")
+    assert " depth 0 " not in " ".join(d.finish()), "OwnBook must be off by default"
+    d.option("OwnBook", "true")
+    with chess.polyglot.open_reader(str(BOOK_FILE)) as reader:
+        book = {e.move.uci() for e in reader.find_all(chess.Board())}
+    for _ in range(5):
+        d.pos()
+        d.send("go depth 8")
+        lines = d.finish()
+        assert lines[-2].startswith("info depth 0 nodes 0 ") and " score " not in lines[-2], lines
+        assert lines[-1].split()[1] in book, (lines[-1], book)
+    d.send("go infinite")
+    d.until("info depth 1 ", seconds=8)
+    d.send("stop")
+    assert not any(" depth 0 " in x for x in d.finish())
+    d.send("go ponder movetime 200")
+    d.held(0.1)
+    d.send("stop")
+    assert not any(" depth 0 " in x for x in d.finish())
+    d.option("UCI_AnalyseMode", "true")
+    d.send("go depth 2")
+    assert not any(" depth 0 " in x for x in d.finish())
+    d.option("UCI_AnalyseMode", "false")
+    d.option("OwnBook", "false")
+def limit_strength(d):
+    """UCI_LimitStrength (NET-2200): the game seed is announced once per game; a limited move is one
+    search line plus a running count; ponder and infinite hold the bestmove until ponderhit / stop;
+    MultiPV is ignored (one line); ucinewgame prints the finished game's summary."""
+    d.option("UCI_LimitStrength", "true")
+    d.option("Rival_LimitParams", "500,120,8")
+    d.option("Rival_LimitSeed", "17")
+    d.send("ucinewgame")
+    d.pos()
+    d.send("go wtime 1000 btime 1000")
+    lines = d.finish()
+    assert sum(x.startswith("info string strength game seed ") for x in lines) == 1, lines
+    assert any(x.startswith("info string strength move ") for x in lines)
+    d.pos(moves=["e2e4", "e7e5"])
+    d.send("go depth 3")
+    assert not any("game seed" in x for x in d.finish())
+    d.pos(moves=["e2e4"])
+    d.send("go ponder")
+    d.held(0.3)
+    d.send("ponderhit")
+    d.finish()
+    d.send("go infinite")
+    d.held(0.3)
+    d.send("stop")
+    d.finish()
+    d.option("MultiPV", "3")
+    d.send("go depth 3")
+    assert not any(" multipv 2 " in x for x in d.finish())
+    d.option("MultiPV", "1")
+    d.option("UCI_Elo", "2400")
+    d.option("Rival_LimitParams", "auto")
+    d.send("go wtime 1000 btime 1000")
+    d.finish()
+    d.send("ucinewgame")
+    assert d.until("info string strength game summary ")[-1].startswith("info string strength game summary scan ")
+    d.option("UCI_LimitStrength", "false")
+    d.ready()
+
+
 def perft(d):
     """Every row of perft.txt (copied from the Java engine's ci/perft.txt)."""
     for row in PERFT_FILE.read_text().splitlines():
@@ -338,7 +406,7 @@ def perft(d):
 
 
 SECTIONS = [handshake, searches, multipv, mates, show_wdl, no_legal_move, pondering, ponder_waits, move_overhead, bounds,
-            chess960, perft]
+            chess960, own_book, limit_strength, perft]
 
 
 def main():
