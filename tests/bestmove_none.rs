@@ -29,13 +29,22 @@ fn checkmate_and_stalemate_answer_bestmove_none() {
 
 #[test]
 fn a_position_with_a_legal_move_never_answers_none() {
-    // One legal move, from check; and a lone king with few moves.
-    for fen in ["7k/8/5K2/8/8/8/8/6Q1 b - - 0 1", "k7/8/8/8/8/8/8/7K w - - 0 1"] {
-        let line = bestmove(fen, "go depth 3");
-        assert!(
-            line.starts_with("bestmove ") && !line.contains("(none)") && !line.contains("h1h1 "),
-            "{fen}: {line}"
-        );
+    // One legal move, from check; a lone king with few moves; two busy
+    // positions. Including searches cut off before depth 1 completes, the
+    // likeliest way to break "move 0 only without a legal move" (review of #135).
+    for fen in [
+        "7k/8/5K2/8/8/8/8/6Q1 b - - 0 1",
+        "k7/8/8/8/8/8/8/7K w - - 0 1",
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+    ] {
+        for go in ["go depth 3", "go nodes 1", "go nodes 2", "go movetime 1"] {
+            let line = bestmove(fen, go);
+            assert!(
+                line.starts_with("bestmove ") && !line.contains("(none)") && !line.contains("h1h1"),
+                "{fen} {go}: {line}"
+            );
+        }
     }
 }
 
