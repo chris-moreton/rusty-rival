@@ -19,6 +19,9 @@ use crate::EngineError;
 pub(crate) struct Line {
     /// The FEN the line starts from, as checked (with move counters).
     pub start_fen: String,
+    /// The position the line starts from (the game's first position, which
+    /// seeds a strength level's choices).
+    pub start: Position,
     /// The position after the last move.
     pub position: Position,
     /// Zobrist key of every position in the line, start first: the search's
@@ -237,6 +240,7 @@ pub(crate) fn load_line(fen: &str, moves: &[&str], chess960: bool) -> Result<Lin
     }
     Ok(Line {
         start_fen,
+        start,
         position,
         history,
         repetition_keys,

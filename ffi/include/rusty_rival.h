@@ -100,11 +100,13 @@ void rr_search_result_clear(RrSearchResult *result);
 void rr_position_clear(RrPosition *position);
 
 /* Engine. */
-RrEngine *rr_engine_new(int32_t hash_mb, RrError *error); /* hash 1..1024 MiB; NULL on failure */
+RrEngine *rr_engine_new(int32_t hash_mb, RrError *error); /* hash 1..1024 MiB (16: the calibrated Hash); NULL on failure */
 void rr_engine_free(RrEngine *engine);                    /* stops any search */
 bool rr_engine_set_strength_elo(const RrEngine *engine, int32_t elo, RrError *error); /* 400..2800 */
 bool rr_engine_clear_strength_limit(const RrEngine *engine, RrError *error);
-bool rr_engine_new_game(const RrEngine *engine, RrError *error);
+bool rr_engine_new_game(const RrEngine *engine, RrError *error);       /* call for each game */
+uint64_t rr_engine_game_seed(const RrEngine *engine);                    /* log it to replay a game */
+bool rr_engine_set_game_seed(const RrEngine *engine, uint64_t seed, RrError *error);
 bool rr_engine_set_opening_book(const RrEngine *engine, const RrBook *book, RrError *error); /* NULL removes */
 bool rr_engine_set_opening_book_enabled(const RrEngine *engine, bool enabled, RrError *error);
 bool rr_engine_is_opening_book_active(const RrEngine *engine);

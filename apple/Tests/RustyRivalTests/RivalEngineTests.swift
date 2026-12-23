@@ -1,7 +1,8 @@
 // The Swift API on the iOS simulator and macOS (NET-2205): the shared test
 // plan, the same cases as the Android instrumented tests
 // (android/rival/src/androidTest) and the C ABI test (ffi/tests/c). Cases that
-// need strength levels wait for NET-2200.
+// need the Java engine's own node budgets are replaced by "a level's search
+// does not depend on the move time" (NET-2200).
 
 import Foundation
 import XCTest
@@ -27,6 +28,18 @@ final class RivalEngineTests: XCTestCase {
         XCTAssertTrue(timed.depth > 1 && timed.nodes > 256, "depth \(timed.depth) nodes \(timed.nodes)")
         XCTAssertTrue(timed.score?.hasPrefix("cp ") ?? false)
         XCTAssertTrue(try engine.inspectPosition(fen: start).legalMoves.contains(timed.move!))
+    }
+
+    func testALevelUsesItsNodeBudgetWhateverTheMoveTime() throws {
+        try engine.setStrengthElo(1200)
+        let short = try engine.startSearch(fen: start, moveTimeMillis: 25).wait()
+        let long = try engine.startSearch(fen: start, moveTimeMillis: 1000).wait()
+        XCTAssertEqual(short.status, .move)
+        XCTAssertEqual(short.nodes, long.nodes)
+        XCTAssertEqual(short.move, long.move)
+        try engine.clearStrengthLimit()
+        let timed = try engine.startSearch(fen: start, moveTimeMillis: 800).wait()
+        XCTAssertTrue(timed.depth > 1 && timed.nodes > 10 * short.nodes, "depth \(timed.depth) nodes \(timed.nodes)")
     }
 
     func testTheShortestMoveTimesStillSearch() throws {
@@ -273,6 +286,17 @@ final class RivalEngineTests: XCTestCase {
         XCTAssertEqual(try PlayerRating.opponentElo(player: 100), 400)
         XCTAssertEqual(try PlayerRating.opponentElo(player: 2700, offset: 200), 2800)
         XCTAssertEqual(try PlayerRating.opponentElo(player: 600.5, offset: 100), 701)
+    }
+
+    func testTheGameSeedCanBeReadAndSetForAReplay() throws {
+        try engine.setStrengthElo(800)
+        try engine.setGameSeed(99)
+        XCTAssertEqual(engine.gameSeed, 99)
+        let first = try engine.startSearch(fen: start, moves: ["e2e4"], moveTimeMillis: 25).wait().move
+        try engine.newGame()
+        XCTAssertNotEqual(engine.gameSeed, 99)
+        try engine.setGameSeed(99)
+        XCTAssertEqual(try engine.startSearch(fen: start, moves: ["e2e4"], moveTimeMillis: 25).wait().move, first)
     }
 
     func testReportsItsVersion() {

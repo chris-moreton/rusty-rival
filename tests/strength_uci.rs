@@ -213,3 +213,49 @@ fn with_own_book_on_a_limited_level_uses_the_book_only_from_its_minimum_elo() {
     // OwnBook off: never.
     assert!(!from_book(&["UCI_LimitStrength value true", "UCI_Elo value 2600"]));
 }
+
+#[test]
+fn base_seed_zero_draws_a_new_base_each_game_and_the_printed_base_replays_it() {
+    let (mut uci, mut search) = engine(&["UCI_LimitStrength value true", "Rival_LimitParams value 500,120,8"]);
+    let mut bases = std::collections::HashSet::new();
+    for _ in 0..8 {
+        assert_eq!(run_command_test(&mut uci, &mut search, "ucinewgame"), Right(None));
+        let m = bestmove(&mut uci, &mut search, "position startpos", "go wtime 1000 btime 1000");
+        let base = uci.limit_game_base.unwrap();
+        assert!((1..=2_147_483_647).contains(&base));
+        assert_eq!(uci.limit_game_seed, Some(game_seed(base, &get_position(START))));
+        bases.insert(base);
+        // Replaying with the printed base gives the same seed and move.
+        let (mut replay, mut replay_search) = engine(&[
+            "UCI_LimitStrength value true",
+            "Rival_LimitParams value 500,120,8",
+            &format!("Rival_LimitSeed value {base}"),
+        ]);
+        assert_eq!(
+            bestmove(&mut replay, &mut replay_search, "position startpos", "go wtime 1000 btime 1000"),
+            m
+        );
+        assert_eq!(replay.limit_game_seed, uci.limit_game_seed);
+    }
+    assert!(bases.len() >= 7, "a fresh base for each game: {bases:?}");
+}
+
+#[test]
+fn a_limited_levels_book_moves_follow_the_game_seed() {
+    let book_move = |seed: u64| {
+        let (mut uci, mut search) = engine(&[
+            "OwnBook value true",
+            "UCI_LimitStrength value true",
+            "UCI_Elo value 2000",
+            &format!("Rival_LimitSeed value {seed}"),
+        ]);
+        let m = bestmove(&mut uci, &mut search, "position startpos", "go wtime 1000 btime 1000");
+        assert_eq!(search.nodes, 0, "a book reply");
+        m
+    };
+    for seed in [3u64, 99, 123_456] {
+        assert_eq!(book_move(seed), book_move(seed), "seed {seed}");
+    }
+    let moves: std::collections::HashSet<String> = (1..=24).map(book_move).collect();
+    assert!(moves.len() >= 2, "seeds vary the book move: {moves:?}");
+}

@@ -21,7 +21,8 @@ use rusty_rival::book::{book_allowed, BookSelection, PolyglotBook, DEFAULT_BOOK_
 use rusty_rival::utils::format_uci_score;
 
 use crate::position::{self, GameState};
-use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, SEARCH_STACK_BYTES};
+use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, StrengthLimit, SEARCH_STACK_BYTES};
+use rusty_rival::strength::{game_seed, Level};
 
 /// Shortest move time the API accepts, in milliseconds (Java `MIN_SEARCH_MILLIS`).
 pub const MIN_MOVE_TIME_MS: u64 = 25;
@@ -176,8 +177,22 @@ struct Inner {
     active: Option<Arc<Job>>,
     /// The strength level in Elo, or `None` for full strength.
     strength_elo: Option<i32>,
-    /// Drawn at `new_game`: the strength module's per-game seed (NET-2200).
+    /// The game's base seed, drawn at `new_game` (or set for a replay). With
+    /// the line's start position it makes the seed of the strength levels'
+    /// choices, like UCI's base seed after `ucinewgame`.
     game_seed: u64,
+    /// The last searched line (start FEN, moves), to notice a new game
+    /// started without `new_game`.
+    last_line: Option<(String, Vec<String>)>,
+    /// True once a search has used the current base seed.
+    seed_in_use: bool,
+    /// Test switch: the next worker panics after its search (tests Publisher).
+    #[cfg(test)]
+    panic_next_worker: bool,
+    /// Test switch: the next worker waits this long before it publishes
+    /// (tests that a stop beats a result not yet published).
+    #[cfg(test)]
+    delay_next_worker_ms: u64,
     random: Random,
     book: Option<Arc<PolyglotBook>>,
     book_enabled: bool,
@@ -270,24 +285,12 @@ impl Drop for Publisher {
     }
 }
 
-/// Makes the next worker panic after its search, to test `Publisher`.
-#[cfg(test)]
-static PANIC_IN_NEXT_WORKER: AtomicBool = AtomicBool::new(false);
-
-/// Makes the next worker wait this long before it publishes, to test that a
-/// stop always wins over a result not yet published.
-#[cfg(test)]
-static DELAY_NEXT_WORKER_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The test switches above are process-wide: tests that use them run one at a time.
-#[cfg(test)]
-static TEST_SWITCHES: Mutex<()> = Mutex::new(());
-
 impl RivalEngine {
     /// The standard start position.
     pub const START_FEN: &'static str = START_FEN;
 
-    /// An engine with an 8 MiB hash, at full strength.
+    /// An engine with a 16 MiB hash (the Hash the levels are calibrated at),
+    /// at full strength.
     pub fn new() -> Result<RivalEngine, EngineError> {
         RivalEngine::with_config(EngineConfig::default())
     }
@@ -305,6 +308,12 @@ impl RivalEngine {
                     active: None,
                     strength_elo: None,
                     game_seed,
+                    last_line: None,
+                    seed_in_use: false,
+                    #[cfg(test)]
+                    panic_next_worker: false,
+                    #[cfg(test)]
+                    delay_next_worker_ms: 0,
                     random,
                     book: None,
                     book_enabled: true,
@@ -318,8 +327,9 @@ impl RivalEngine {
     /// Play at `elo` (400 to 2800) from the next search on. Stays set across
     /// [`new_game`](Self::new_game).
     ///
-    /// The calibrated levels are NET-2200's; until they land the level is
-    /// recorded and checked, and searches play at full strength.
+    /// The calibrated levels of NET-2200: a level searches with its node
+    /// budget and seeded error model (`rusty_rival::strength::choose_move`,
+    /// as UCI_LimitStrength), not the move time.
     pub fn set_strength_elo(&self, elo: i32) -> Result<(), EngineError> {
         let mut inner = self.shared.lock();
         inner.require_idle()?;
@@ -408,6 +418,26 @@ impl RivalEngine {
         inner.require_idle()?;
         inner.engine()?.new_game()?;
         inner.game_seed = inner.random.next_u64();
+        inner.last_line = None;
+        inner.seed_in_use = false;
+        Ok(())
+    }
+
+    /// The game's base seed: with the game's start position it decides every
+    /// seeded choice a strength level makes. Log it with a game to replay it.
+    pub fn game_seed(&self) -> u64 {
+        self.shared.lock().game_seed
+    }
+
+    /// Sets the game's base seed, to replay a game (call after `new_game`, or
+    /// instead of it for the replayed game). The next search uses it whatever
+    /// line it is given.
+    pub fn set_game_seed(&self, seed: u64) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        inner.game_seed = seed;
+        inner.last_line = None;
+        inner.seed_in_use = false;
         Ok(())
     }
 
@@ -461,6 +491,41 @@ impl RivalEngine {
             .collect();
         let book_move = inner.book_move(&line, &legal, chess960);
 
+        // Call new_game() for each game. As a safety net, a search that is
+        // plainly another game gets a fresh base seed, so games without
+        // new_game() do not all repeat the same choices. The same game is the
+        // same start FEN and either line empty or the same first move: so
+        // takebacks keep the seed, including a different move after one. A
+        // takeback of the game's first move keeps it when the engine is White
+        // (the next line is empty); with the engine Black, a different first
+        // move after it counts as a new game (rival_app_reviewer, #148).
+        let this_line: Vec<String> = moves.iter().map(|m| m.to_string()).collect();
+        if let Some((last_fen, last_moves)) = &inner.last_line {
+            let same_game = *last_fen == line.start_fen && (last_moves.is_empty() || this_line.is_empty() || last_moves[0] == this_line[0]);
+            if !same_game && inner.seed_in_use {
+                inner.game_seed = inner.random.next_u64();
+            }
+        }
+
+        // At a level: the level's node budget and seeded choices, through the
+        // same strength::choose_move UCI calibrates with; the move time is then
+        // not a limit (as Java's limited mode). Otherwise a timed search.
+        // The game's seed: the base seed mixed with the game's start position
+        // (UCI mixes it with the first position it searches; the two agree
+        // when the engine moves first, and this one survives a takeback of
+        // the first move). It chooses the level's side of the seam and every
+        // seeded choice of the game. Resolved before the engine is taken out.
+        let strength = match inner.strength_elo {
+            Some(elo) => {
+                let seed = game_seed(inner.game_seed, &line.start);
+                let level = Level::from_elo(elo, seed).map_err(|e| EngineError::InvalidArgument(format!("{:?}", e)))?;
+                Some(StrengthLimit { level, game_seed: seed })
+            }
+            None => None,
+        };
+        inner.last_line = Some((line.start_fen.clone(), this_line));
+        inner.seed_in_use = true;
+
         let job = Arc::new(Job {
             stop: Arc::new(AtomicBool::new(false)),
             stopped: AtomicBool::new(false),
@@ -469,8 +534,14 @@ impl RivalEngine {
         });
         inner.engine()?;
         let engine = inner.engine.take();
+        #[cfg(test)]
+        let (test_panic, test_delay_ms) = (
+            std::mem::take(&mut inner.panic_next_worker),
+            std::mem::take(&mut inner.delay_next_worker_ms),
+        );
         let limits = SearchLimits {
             move_time_ms: Some(search_budget_ms(move_time_ms)),
+            strength,
             ..SearchLimits::default()
         };
 
@@ -510,11 +581,11 @@ impl RivalEngine {
                             .map(|outcome| to_result(outcome, &legal))
                     };
                     #[cfg(test)]
-                    if PANIC_IN_NEXT_WORKER.swap(false, Ordering::SeqCst) {
+                    if test_panic {
                         panic!("test: worker panic outside the search");
                     }
                     #[cfg(test)]
-                    thread::sleep(std::time::Duration::from_millis(DELAY_NEXT_WORKER_MS.swap(0, Ordering::SeqCst)));
+                    thread::sleep(std::time::Duration::from_millis(test_delay_ms));
                     searched
                 }));
                 match body {
@@ -632,7 +703,6 @@ mod tests {
 
     #[test]
     fn a_stop_before_publication_beats_a_book_move() {
-        let _switches = lock(&TEST_SWITCHES);
         // A one-entry book: the start position (Polyglot key 463b96181691fc9c)
         // plays d2d4 (raw move: from d2 = 11, to d4 = 27).
         let mut bytes = 0x463b_9618_1691_fc9c_u64.to_be_bytes().to_vec();
@@ -647,7 +717,7 @@ mod tests {
         assert_eq!(unstopped.uci_move.as_deref(), Some("d2d4"));
         for _ in 0..5 {
             // The worker holds its book move for 200 ms; the stop lands first.
-            DELAY_NEXT_WORKER_MS.store(200, Ordering::SeqCst);
+            e.shared.lock().delay_next_worker_ms = 200;
             let request = e.start_search(START_FEN, &[], false, 100).unwrap();
             request.stop();
             let r = request.wait().unwrap();
@@ -659,9 +729,8 @@ mod tests {
 
     #[test]
     fn a_worker_that_panics_outside_the_search_leaves_the_engine_usable() {
-        let _switches = lock(&TEST_SWITCHES);
         let e = RivalEngine::new().unwrap();
-        PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
+        e.shared.lock().panic_next_worker = true;
         let request = e.start_search(START_FEN, &[], false, 50).unwrap();
         assert!(matches!(request.wait(), Err(EngineError::Internal(_))));
         assert!(request.is_done());
@@ -673,10 +742,9 @@ mod tests {
         let next = e.start_search(START_FEN, &["e2e4"], false, 50).unwrap().wait().unwrap();
         assert_eq!(next.status, Status::Move);
 
-        // The callback form gets the error too. (One test for both: the
-        // panic switch is process-wide.)
+        // The callback form gets the error too.
         let (tx, rx) = std::sync::mpsc::channel();
-        PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
+        e.shared.lock().panic_next_worker = true;
         e.start_search_with_callback(START_FEN, &[], false, 50, move |r| tx.send(r).unwrap())
             .unwrap();
         let result = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
@@ -689,9 +757,8 @@ mod tests {
         // Before the worker body ran inside catch_unwind, the callback ran
         // from the Publisher's drop during unwinding, and a panicking
         // callback there aborted the whole process (rival_app_reviewer, #136).
-        let _switches = lock(&TEST_SWITCHES);
         let e = RivalEngine::new().unwrap();
-        PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
+        e.shared.lock().panic_next_worker = true;
         let request = e
             .start_search_with_callback(START_FEN, &[], false, 50, |result| {
                 assert!(matches!(result, Err(EngineError::Internal(_))));
@@ -703,6 +770,70 @@ mod tests {
         e.new_game().unwrap();
         let next = e.start_search(START_FEN, &["e2e4"], false, 50).unwrap().wait().unwrap();
         assert_eq!(next.status, Status::Move);
+    }
+
+    #[test]
+    fn a_level_is_deterministic_for_a_game_seed_and_ignores_the_move_time() {
+        let seeded = |seed: u64| {
+            let e = RivalEngine::new().unwrap();
+            e.set_strength_elo(1200).unwrap();
+            e.set_game_seed(seed).unwrap();
+            e
+        };
+        let a = seeded(42);
+        let b = seeded(42);
+        let line = ["e2e4", "e7e5", "g1f3"];
+        // Same seed, same position: the same choice and nodes; and the move
+        // time (25 ms or 1 s) does not change a level's search.
+        let short = a.start_search(START_FEN, &line, false, 25).unwrap().wait().unwrap();
+        let long = b.start_search(START_FEN, &line, false, 1000).unwrap().wait().unwrap();
+        assert_eq!(short.status, Status::Move);
+        assert_eq!(
+            (short.uci_move.clone(), short.nodes, short.depth),
+            (long.uci_move.clone(), long.nodes, long.depth)
+        );
+        // The level's budget bounds it: far fewer nodes than full strength.
+        let seed = game_seed(42, &rusty_rival::fen::get_position(START_FEN));
+        let level = Level::from_elo(1200, seed).unwrap();
+        assert!(
+            short.nodes <= level.nodes.max(rusty_rival::strength::MIN_NODES) + 64,
+            "{} > {}",
+            short.nodes,
+            level.nodes
+        );
+        a.clear_strength_limit().unwrap();
+        let full = a.start_search(START_FEN, &line, false, 300).unwrap().wait().unwrap();
+        assert!(full.nodes > 10 * short.nodes, "{} vs {}", full.nodes, short.nodes);
+    }
+
+    #[test]
+    fn the_game_seed_is_redrawn_for_a_new_game_but_kept_within_one() {
+        let e = RivalEngine::new().unwrap();
+        e.set_game_seed(7).unwrap();
+        assert_eq!(e.game_seed(), 7);
+        let run = |moves: &[&str]| e.start_search(START_FEN, moves, false, 25).unwrap().wait().unwrap();
+        // One game: continuing, taking back, a different move after a
+        // takeback, a two-ply takeback and (engine White) a takeback of the
+        // first move to the empty line all keep the seed.
+        run(&["e2e4"]);
+        run(&["e2e4", "e7e5", "g1f3"]);
+        run(&["e2e4", "e7e5"]);
+        run(&["e2e4", "e7e5", "b1c3"]);
+        run(&["e2e4", "e7e5", "b1c3", "b8c6", "f1c4"]);
+        run(&["e2e4", "e7e5", "b1c3"]);
+        run(&[]);
+        run(&["d2d4"]);
+        assert_eq!(e.game_seed(), 7);
+        // A different first move after a game in progress: a new game.
+        run(&["d2d4", "d7d5"]);
+        run(&["c2c4", "e7e5"]);
+        assert_ne!(e.game_seed(), 7);
+        // new_game draws afresh; set_game_seed replays, whatever the next line.
+        e.new_game().unwrap();
+        e.set_game_seed(7).unwrap();
+        run(&["c2c4"]);
+        assert_eq!(e.game_seed(), 7);
+        assert!(matches!(e.set_game_seed(1), Ok(())));
     }
 
     #[test]

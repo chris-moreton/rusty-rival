@@ -29,7 +29,8 @@ GPL third-party crate is in it).
 
 - It owns its transposition table, pawn hash and search tables. Engines in one process share only read-only
   data: the move tables and the NNUE network, which is embedded and parsed once per process.
-- Hash size is set per engine (default 8 MiB, as the Java facade), allocated at that size directly.
+- Hash size is set per engine, allocated at that size directly. `RivalEngine` uses 16 MiB, the Hash the
+  strength levels are calibrated at (the Java facade used 8 MiB).
 - A search runs on its own thread with a 16 MiB stack (app threads have far less) and one search thread.
   `StopHandle::stop` ends it from any thread; the outcome says whether it completed, was stopped, ran out of
   time or hit the node limit. A stop while idle never reaches a later search.
@@ -67,7 +68,7 @@ uses today:
 
 | Java | Rust |
 |---|---|
-| `new RivalEngine()` | `RivalEngine::new()` (8 MiB hash) or `with_config` |
+| `new RivalEngine()` | `RivalEngine::new()` (16 MiB hash) or `with_config` |
 | `startSearch(fen, moves, chess960, ms)` | `start_search(fen, &moves, chess960, ms)`, or `start_search_with_callback(..., on_done)` |
 | `Request.stop() / isDone() / await()` | `Request::stop() / is_done() / wait()` |
 | `Result` (status, move, nodes, depth, elapsed, score, isBookMove) | `SearchResult` (same fields; `Status::{Move, Stopped, NoLegalMove}`) |
@@ -103,6 +104,12 @@ Differences from Java:
     nothing between, `e1c1` castling with a b1 rook). Java rejects these too.
   Where the two spellings could mean different moves (`f1g1` beside a rook on h1), the king step wins, as in Java.
 - The score is given whenever an iteration completed. Java leaves it out when its search was aborted.
-- Strength levels (NET-2200) are not wired in yet. `set_strength_elo` checks and records the level, and
-  searches play at full strength until then. The level already decides book use, as in Java.
+- Strength levels (NET-2200): a level searches through `rusty_rival::strength::choose_move`, the same function
+  UCI's `UCI_LimitStrength` uses for calibration. It is bound by its node budget, not the move time (as Java's
+  limited mode), and a stop still ends it. The game's seed is a base seed drawn at `new_game` mixed with the
+  line's start position, like UCI's base seed after `ucinewgame` (UCI mixes it with the first position it searches; they agree when
+  the engine moves first). `game_seed()` / `set_game_seed()` read and set it, to replay a game. Call
+  `new_game()` for each game; as a safety net, a search with a different start FEN or a different first move from the previous search's
+  also gets a fresh seed (takebacks keep it, except a different first move after taking back the first, with
+  the engine Black). The level also decides book use, as in Java.
 

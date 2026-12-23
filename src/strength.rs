@@ -27,7 +27,11 @@
 //! Requirements on the caller's `SearchState`: one search thread; `stop`
 //! cleared; `history` set to the game's positions; `end_time` far enough away
 //! (a level is its node budget, not a time). `choose_move` sets the node limit,
-//! search moves and info output itself and restores the info flag afterwards.
+//! search moves, info output and time management itself, and restores the
+//! caller's search moves, info flag and time-management flag afterwards.
+//!
+//! A noisy level draws the same number again in a repeated position, so it
+//! tends to repeat its move there; that is part of a level's character.
 
 use std::fmt;
 
@@ -204,6 +208,14 @@ fn interpolate(elo: i32, knots: &[Knot]) -> Knot {
 const SEAM_DOMAIN: u64 = 0x5EA4_D0A1_2200_0001;
 const MOVE_DOMAIN: u64 = 0x40FE_D0A1_2200_0002;
 const GAME_DOMAIN: u64 = 0x6A4E_D0A1_2200_0003;
+const BOOK_DOMAIN: u64 = 0xB00C_D0A1_2200_0004;
+
+/// The number in [0, 1) a limited level uses to pick among book moves, from
+/// the game seed and the position, so a game with the book is reproducible
+/// from its seed too.
+pub fn book_draw(game_seed: u64, position: &Position) -> f64 {
+    (splitmix64(game_seed ^ BOOK_DOMAIN ^ position_key(position)) >> 11) as f64 / (1u64 << 53) as f64
+}
 
 /// SplitMix64: a fixed, platform-independent mixer (no platform RNG).
 pub fn splitmix64(x: u64) -> u64 {
@@ -328,8 +340,12 @@ fn choose_root(ranked: &[Ranked], level: &Level, game_seed: u64, key: u64) -> Ra
 /// in a position is derived from it and the position's key.
 pub fn choose_move(position: &mut Position, state: &mut SearchState, level: &Level, game_seed: u64) -> StrengthResult {
     let show_info = state.show_info;
+    let time_management = state.time_management_active;
     let saved_search_moves = state.search_moves.take();
     state.show_info = false;
+    // A level is its node budget. Time management would also let the search
+    // return a single root move unsearched, leaving noisy levels to the scan.
+    state.time_management_active = false;
     state.nodes = 0;
     state.synced_nodes = 0;
     state.nodes_limit = level.nodes.max(MIN_NODES);
@@ -354,6 +370,7 @@ pub fn choose_move(position: &mut Position, state: &mut SearchState, level: &Lev
     };
     state.search_moves = saved_search_moves;
     state.show_info = show_info;
+    state.time_management_active = time_management;
     result
 }
 

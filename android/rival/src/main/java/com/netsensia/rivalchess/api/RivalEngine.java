@@ -23,7 +23,7 @@ import java.util.concurrent.ExecutionException;
  * <p>Differences from the Java engine: {@link #close()} frees the native engine at once (it is
  * also freed when the object is collected); {@link #startSearch(String, List, boolean, int,
  * SearchCallback)} delivers the result to a callback; both castling spellings are accepted in
- * both modes; strength levels are those of NET-2200.
+ * both modes; strength levels are Rusty Rival's own calibration of the 400 to 2800 scale (NET-2200).
  */
 public final class RivalEngine implements AutoCloseable {
     static {
@@ -134,9 +134,12 @@ public final class RivalEngine implements AutoCloseable {
     /** The book set with setOpeningBook, kept reachable (the native engine holds its own reference too). */
     private PolyglotBook book;
 
-    /** An engine with an 8 MiB hash, at full strength, the opening book off. */
+    /**
+     * An engine with a 16 MiB hash (the Hash the strength levels are calibrated at; the Java engine
+     * used 8 MiB), at full strength, the opening book off.
+     */
     public RivalEngine() {
-        handle = nativeNew(8);
+        handle = nativeNew(16);
     }
 
     private long handle() {
@@ -181,8 +184,27 @@ public final class RivalEngine implements AutoCloseable {
         nativeSetOpeningBookSelection(handle(), selection == PolyglotBook.Selection.BEST);
     }
 
-    /** Clears game-specific search memory; keeps the level and the book settings. */
+    /**
+     * Clears game-specific search memory and draws a new game seed; keeps the level and the book
+     * settings. Call it for each game: a level's seeded choices come from the game seed, so games
+     * without it would repeat. (As a safety net, a search with a different start FEN, or a different
+     * first move from the previous search's, is also given a new seed. Takebacks keep it, except
+     * that with the engine Black a different first move after taking back the first counts as a
+     * new game.)
+     */
     public synchronized void newGame() { nativeNewGame(handle()); }
+
+    /**
+     * The game's base seed: with the start position it decides a level's choices. Log it to replay a game.
+     * The seed is 64 bits, unsigned in the engine; a Java {@code long} holds the same bits, so it may
+     * read as negative. Pass it back to {@link #setGameSeed(long)} unchanged: store it as a long, or as
+     * text with {@link Long#toString(long)} and {@link Long#parseLong(String)} (same bits, any API
+     * level). {@code Long.toUnsignedString} / {@code parseUnsignedLong} also work, from API 26.
+     */
+    public synchronized long getGameSeed() { return nativeGameSeed(handle()); }
+
+    /** Sets the game's base seed (the same 64 bits {@link #getGameSeed()} returned), to replay a game. */
+    public synchronized void setGameSeed(long seed) { nativeSetGameSeed(handle(), seed); }
 
     /**
      * Starts a search on a worker thread. The FEN and the moves are checked before this returns.
@@ -306,6 +328,10 @@ public final class RivalEngine implements AutoCloseable {
     private static native void nativeClearStrengthLimit(long handle);
 
     private static native void nativeNewGame(long handle);
+
+    private static native long nativeGameSeed(long handle);
+
+    private static native void nativeSetGameSeed(long handle, long seed);
 
     private static native void nativeSetOpeningBook(long handle, long bookHandle);
 

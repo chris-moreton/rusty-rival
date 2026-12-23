@@ -1,5 +1,5 @@
 //! The app API against the Java facade's behaviour: a port of rivalchess-uci's
-//! `RivalEngineTest` (cases that need the strength levels wait for NET-2200),
+//! `RivalEngineTest` (the strength levels are NET-2200's, with their own node budgets),
 //! plus the callback form, busy errors and dropping a searching engine.
 
 use rusty_rival_mobile::{EngineError, GameState, RivalEngine, Status};

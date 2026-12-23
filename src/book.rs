@@ -164,6 +164,10 @@ impl PolyglotBook {
     /// Picks a book move for `fen` among those `is_legal` accepts, or `None`
     /// when there is none (or the FEN is malformed). `random` is a number in
     /// `[0, 1)` from the caller's generator; [`BookSelection::Best`] ignores it.
+    ///
+    /// The choice depends on the position alone, so in a game that shuffles
+    /// inside the book it can repeat a position already on the board (as the
+    /// Java engine's book does).
     pub fn choose(&self, fen: &str, selection: BookSelection, random: f64, mut is_legal: impl FnMut(&str) -> bool) -> Option<String> {
         let position = PolyglotPosition::parse(fen).ok()?;
         let candidates: Vec<BookEntry> = self.entries_for(&position).into_iter().filter(|e| is_legal(&e.uci_move)).collect();

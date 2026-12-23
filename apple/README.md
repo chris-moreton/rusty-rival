@@ -14,7 +14,7 @@ and the NNUE network are compiled into the library, so the package has no resour
 `RivalEngine` behaves like the Java facade, and so like the Android AAR.
 
 ```swift
-let engine = try RivalEngine()                 // 8 MiB hash, full strength, book off
+let engine = try RivalEngine()                 // 16 MiB hash, full strength, book off
 try engine.setOpeningBook(.bundled)
 let reply = try await engine.search(fen: RivalEngine.startFEN, moves: ["e2e4"], moveTimeMillis: 250)
 let position = try engine.inspectPosition(fen: RivalEngine.startFEN, moves: ["e2e4", reply.move!])
@@ -30,8 +30,11 @@ let position = try engine.inspectPosition(fen: RivalEngine.startFEN, moves: ["e2
 - **Other types:** `PolyglotBook` (`.bundled`, `init(data:)`, `moves(for:)`), and `PlayerRating` with
   `GameResult`.
 - **Releasing an engine** stops its search.
-- **Differences from Android:** iOS chooses the hash size (`RivalEngine(hashMB:)`, default 8 MiB), and frees an
-  engine when it is released. Android is fixed at 8 MiB and frees an engine with `close()` (or when collected).
+- **Hash:** 16 MiB on every platform, the Hash the strength levels are calibrated at (the Java engine used 8).
+- **Games and seeds:** call `newGame()` for each game: a level's seeded choices come from the game seed.
+  `gameSeed` / `setGameSeed(_:)` read and set it, to replay a game.
+- **Difference from Android:** iOS frees an engine when it is released; Android frees it with `close()` (or
+  when collected).
 
 ## Requirements
 
@@ -55,7 +58,7 @@ The tests follow the shared test plan, which is also run by the Android instrume
 - releasing a searching engine;
 - concurrent engines, rating and version.
 
-The cases that need strength levels wait for NET-2200.
+Strength levels (NET-2200) are covered: a level's search does not depend on the move time.
 
 ## App Store notes
 
