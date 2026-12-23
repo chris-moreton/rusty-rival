@@ -142,3 +142,46 @@ fn book_file_replaces_the_bundled_book_and_bad_files_are_refused() {
     assert!(from_book && start_book_moves().contains(&mv), "{mv}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn no_book_move_is_ever_played_unless_own_book_is_true() {
+    // Positions the bundled book covers, so a book could answer in each.
+    let positions = [
+        ("position startpos", START_POS.to_string()),
+        (
+            "position startpos moves e2e4",
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1".to_string(),
+        ),
+        (
+            "position startpos moves d2d4 g8f6 c2c4",
+            "rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq c3 0 2".to_string(),
+        ),
+        (
+            "position startpos moves e2e4 e7e5 g1f3 b8c6",
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3".to_string(),
+        ),
+    ];
+    for (_, fen) in &positions {
+        assert!(
+            !PolyglotBook::bundled().moves_for(fen).unwrap().is_empty(),
+            "{fen} is not in the book"
+        );
+    }
+    let gos = [
+        "go depth 3",
+        "go nodes 2000",
+        "go movetime 30",
+        "go wtime 60000 btime 60000 winc 100 binc 100",
+    ];
+    // Default (never set), explicitly false, and switched on then off again.
+    let setups: [&[&str]; 3] = [&[], &["OwnBook value false"], &["OwnBook value true", "OwnBook value false"]];
+    for options in setups {
+        let (mut uci, mut search) = engine(options);
+        for (position, _) in &positions {
+            for command in gos {
+                let (mv, from_book) = go(&mut uci, &mut search, position, command);
+                assert!(!from_book, "{options:?} {position} {command}: book reply {mv}");
+            }
+        }
+    }
+}
