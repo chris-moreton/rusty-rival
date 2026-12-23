@@ -7,6 +7,9 @@
 //! learning could fake. A "history is nonzero now" assertion would pass even
 //! if the master had merely updated itself, which is exactly the bug.
 
+// Drives the engine through the UCI layer: built with the `uci` feature only.
+#![cfg(feature = "uci")]
+
 use rusty_rival::types::{default_search_state, default_uci_state, SearchHandle, SearchState};
 use rusty_rival::uci::run_command;
 

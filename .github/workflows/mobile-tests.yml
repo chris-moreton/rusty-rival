@@ -3,7 +3,9 @@ on: [push, pull_request]
 name: Mobile library tests
 
 # The pull-request CI in build.yml does not run `cargo test`. These are the
-# tests of the code the mobile apps use (NET-2197); add each new test file here.
+# tests of the code the mobile apps use (NET-2197): the engine's whole test
+# suite built as the mobile library builds the engine (default features off;
+# tests that need the UCI layer are compiled out), and the mobile crate.
 jobs:
   mobile-tests:
     name: Mobile library tests
@@ -20,10 +22,10 @@ jobs:
         with:
           toolchain: 1.98.1
       # Built as the mobile library builds the engine: default features off.
-      - name: Player rating (NET-2202)
+      - name: Engine without default features (as the mobile library builds it)
         env:
           RUST_MIN_STACK: "67108864"
-        run: cargo test --release -p rusty-rival --no-default-features --test rating
+        run: cargo test --release -p rusty-rival --no-default-features
       - name: Mobile crate (NET-2198)
         env:
           RUST_MIN_STACK: "67108864"

@@ -1420,7 +1420,8 @@ mod combined_probe_tests {
     }
 }
 
-#[cfg(test)]
+// The UCI layer's worker-buffer recycling: built with the `uci` feature only.
+#[cfg(all(test, feature = "uci"))]
 mod worker_buffer_tests {
     use super::*;
 

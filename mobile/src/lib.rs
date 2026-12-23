@@ -4,7 +4,9 @@
 //! packages (NET-2204, NET-2205) build on. It uses the engine library with its
 //! default features off, so it contains no Syzygy code (and none of the GPL
 //! `shakmaty` crates), no UCI command layer, no line editor and no allocator
-//! override, and nothing in it prints.
+//! override, and the engine writes nothing to stdout. (A panic, should one
+//! happen, still passes through the process's panic hook, which by default
+//! writes to stderr, before it is turned into an error.)
 //!
 //! * An [`Engine`] owns all of its state: transposition table, pawn hash,
 //!   history and correction tables. Two engines in one process do not share
@@ -104,11 +106,14 @@ impl Default for EngineConfig {
 /// stopped through a [`StopHandle`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchLimits {
-    /// Search for this long, in milliseconds.
+    /// Search for this long, in milliseconds. This is the search's hard
+    /// deadline, with no margin: the result arrives just after it. (The app
+    /// API, NET-2199, keeps the Java facade's margin.)
     pub move_time_ms: Option<u64>,
     /// Search to this depth (1 to 250).
     pub depth: Option<u8>,
-    /// Stop after about this many nodes.
+    /// Stop after about this many nodes. The search checks the limit every
+    /// 1,000 nodes, so a limit below 1,000 searches 1,000.
     pub nodes: Option<u64>,
 }
 
@@ -136,7 +141,9 @@ pub struct SearchOutcome {
     /// was for Chess960), or `None` when there is no legal move.
     pub best_move: Option<String>,
     /// Score in centipawns from the side to move's view; mate scores as the
-    /// engine reports them internally.
+    /// engine reports them internally. Meaningless when `depth` is 0 (a search
+    /// stopped before its first iteration finished): it then reads as a lost
+    /// score, -10000, and the move is the first one tried, not a searched one.
     pub score: i32,
     /// Deepest completed iteration.
     pub depth: u8,

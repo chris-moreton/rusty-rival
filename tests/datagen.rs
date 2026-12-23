@@ -6,6 +6,9 @@
 //! entire training run — the data would look well-formed and train a net that
 //! evaluates black's positions inverted. These tests pin it down.
 
+// Drives the engine through the UCI layer: built with the `uci` feature only.
+#![cfg(feature = "uci")]
+
 use rusty_rival::datagen::cmd_datagen;
 use rusty_rival::types::{default_search_state, default_uci_state};
 use rusty_rival::uci::run_command_sync;
