@@ -260,7 +260,7 @@ impl Engine {
             Err(panic) => {
                 // The search stopped part-way through changing its tables:
                 // start again from a clean state rather than trust them.
-                self.state = Box::new(fresh_state(self.config.hash_mb));
+                *self.state = fresh_state(self.config.hash_mb);
                 Err(EngineError::Internal(panic_message(panic.as_ref())))
             }
         }

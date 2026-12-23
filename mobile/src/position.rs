@@ -4,10 +4,10 @@
 
 use std::panic::catch_unwind;
 
-use rusty_rival::fen::{get_fen, get_position, uci_move_from_move};
+use rusty_rival::fen::{algebraic_squareref_from_bitref, get_fen, get_position, uci_move_from_move};
 use rusty_rival::hash::zobrist_lock;
 use rusty_rival::make_move::make_move;
-use rusty_rival::move_constants::EN_PASSANT_NOT_AVAILABLE;
+use rusty_rival::move_constants::{CASTLE_RIGHT_MASKS, EN_PASSANT_NOT_AVAILABLE};
 use rusty_rival::moves::{generate_moves, is_check};
 use rusty_rival::types::{Move, Position, BLACK, WHITE};
 use rusty_rival::utils::{from_square_part, hydrate_move_from_algebraic_move, is_legal_move, to_square_part};
@@ -28,6 +28,13 @@ pub(crate) struct Line {
     pub repetition_keys: Vec<u128>,
     /// Number of moves played from the start FEN.
     pub plies: usize,
+    /// Whether the line is a Chess960 game.
+    pub chess960: bool,
+    /// The FEN's en passant field for the last position, as Java writes it:
+    /// the square behind a pawn that has just moved two squares, whether or
+    /// not a capture onto it is possible (the start FEN's field when no move
+    /// was played).
+    pub en_passant_field: String,
 }
 
 /// How a position stands, in the Java facade's order of precedence.
@@ -169,6 +176,7 @@ pub(crate) fn load_line(fen: &str, moves: &[&str], chess960: bool) -> Result<Lin
     let mut position = start;
     let mut history = vec![position.zobrist_lock];
     let mut repetition_keys = vec![repetition_key(&position)];
+    let mut en_passant_field = start_fen.split(' ').nth(3).unwrap_or("-").to_string();
     for (index, &token) in moves.iter().enumerate() {
         if !is_coordinate_move(token) {
             return Err(EngineError::IllegalMove(format!("Invalid move at ply {}: {}", index + 1, token)));
@@ -179,6 +187,13 @@ pub(crate) fn load_line(fen: &str, moves: &[&str], chess960: bool) -> Result<Lin
         let mv = hydrate_move_from_algebraic_move(&position, token.to_string());
         let mut next = position;
         make_move(&position, mv, &mut next);
+        let (from, to) = (from_square_part(mv), to_square_part(mv));
+        let pawn = position.pieces[position.mover as usize].pawn_bitboard & (1u64 << from) != 0;
+        en_passant_field = if pawn && (from - to).abs() == 16 {
+            algebraic_squareref_from_bitref((from + to) / 2)
+        } else {
+            "-".to_string()
+        };
         position = next;
         history.push(position.zobrist_lock);
         repetition_keys.push(repetition_key(&position));
@@ -189,6 +204,8 @@ pub(crate) fn load_line(fen: &str, moves: &[&str], chess960: bool) -> Result<Lin
         history,
         repetition_keys,
         plies: moves.len(),
+        chess960,
+        en_passant_field,
     })
 }
 
@@ -292,18 +309,31 @@ pub(crate) fn game_state(line: &Line, legal: &[Move]) -> GameState {
     }
 }
 
-/// The FEN of the line's last position. The full-move number is counted from
-/// the start FEN's, as the Java facade does.
+/// The FEN of the line's last position, written as the Java facade writes it:
+/// * castling rights as rook files (Shredder-FEN, `HAha`) in a Chess960 game,
+///   `KQkq` otherwise;
+/// * the en passant square after every double pawn move (see `Line`);
+/// * the full-move number counted from the start FEN's.
 pub(crate) fn current_fen(line: &Line) -> String {
-    let fen = get_fen(&line.position);
+    let engine_fen = get_fen(&line.position);
+    let mut fields: Vec<String> = engine_fen.split(' ').map(str::to_string).collect();
+    if line.chess960 && line.position.castle_flags != 0 {
+        let mut rights = String::new();
+        for (index, mask) in CASTLE_RIGHT_MASKS.iter().enumerate() {
+            if line.position.castle_flags & mask != 0 {
+                let rook = line.position.castle_rook_square(index);
+                let file = (b'a' + (7 - rook % 8) as u8) as char;
+                rights.push(if index < 2 { file.to_ascii_uppercase() } else { file });
+            }
+        }
+        fields[2] = rights;
+    }
+    fields[3] = line.en_passant_field.clone();
     let start: Vec<&str> = line.start_fen.split(' ').collect();
     let start_fullmove: usize = start[5].parse().unwrap_or(1);
     let black_first = usize::from(start[1] == "b");
-    let fullmove = start_fullmove + (line.plies + black_first) / 2;
-    match fen.rsplit_once(' ') {
-        Some((head, _)) => format!("{} {}", head, fullmove),
-        None => fen,
-    }
+    fields[5] = (start_fullmove + (line.plies + black_first) / 2).to_string();
+    fields.join(" ")
 }
 
 #[cfg(test)]
