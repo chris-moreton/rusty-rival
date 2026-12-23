@@ -3,9 +3,9 @@ Stockfish level held at its label and every Rusty rung free (Rusty v Rusty games
 Then the public-scale offset (Chris, 23 Dec 2026): offset = mean over the anchored rungs of
 (Stockfish-anchored rating - self-play rating), so the labels (self-play rating + offset) have zero mean
 difference from Stockfish over those rungs.
-Usage: python3 anchor_fit.py results.txt FIT_TXT
-FIT_TXT is fit_ladder.py's output for the pooled ladder (self-play ratings, rung 1 = 0)."""
-import math, re, sys
+Usage: python3 anchor_fit.py results.txt FIT_JSON
+FIT_JSON is the fit.json fit_ladder.py writes for the pooled ladder (self-play ratings, rung 1 = 0)."""
+import json, math, sys
 import numpy as np
 
 C = math.log(10) / 400.0
@@ -35,10 +35,7 @@ for _ in range(200):
     if np.max(np.abs(step)) < 1e-9: break
 se = np.sqrt(np.diag(np.linalg.inv(-H)))
 
-selfplay = {}
-for line in open(sys.argv[2]):
-    m = re.match(r'(r\d+|[a-z]\d+)\s+(-?\d+\.\d+)\s', line)
-    if m: selfplay[m.group(1)] = float(m.group(2))
+selfplay = json.load(open(sys.argv[2]))  # unrounded, as fit_ladder.py writes fit.json
 
 print("rung  SF-anchored   se   self-play  SF - self-play")
 diffs = []

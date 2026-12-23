@@ -1,15 +1,12 @@
 """NET-2200: build the public Elo table (Level::from_elo knots) from the ladder fit and the phase B offset.
-label = round(self-play rating + offset), from the unrounded rating in FIT_TXT (fit_ladder.py output).
+label = round(self-play rating + offset), from the unrounded rating in FIT_JSON (fit_ladder.py writes fit.json).
 Knots: the weakest rung whose label is at or below 400 and every stronger rung up to the first label at or
 above 2800 (rungs outside that range cannot be reached from 400..2800 and are left out).
-Usage: python3 make_table.py FIT_TXT OFFSET RUNGS_CSV [RUNGS_CSV ...]"""
-import csv, re, sys
+Usage: python3 make_table.py FIT_JSON OFFSET RUNGS_CSV [RUNGS_CSV ...]"""
+import csv, json, sys
 
-fit_txt, offset, csvs = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
-rating = {}
-for line in open(fit_txt):
-    m = re.match(r'(r\d+|[a-z]\d+)\s+(-?\d+\.\d+)\s', line)
-    if m: rating[m.group(1)] = float(m.group(2))
+fit_json, offset, csvs = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+rating = json.load(open(fit_json))  # unrounded self-play ratings, as fit_ladder.py writes them
 controls = {}
 for path in csvs:
     for row in csv.DictReader(l for l in open(path) if not l.startswith('#')):
