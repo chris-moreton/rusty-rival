@@ -6,6 +6,8 @@
 //! * `jni_api` (feature `jni`): the entry points of the Java classes in
 //!   `android/`, which mirror the Java engine's `RivalEngine`, `PolyglotBook`
 //!   and `PlayerRating`.
+//! * `c_api`: a C ABI (`include/rusty_rival.h`), the single source of the
+//!   iOS framework and its Swift wrapper in `apple/`.
 //!
 //! Every entry point catches panics and turns them, and every engine error,
 //! into an exception or error of the calling language; nothing unwinds into
@@ -19,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use rusty_rival_mobile::{EngineConfig, Request};
 pub use rusty_rival_mobile::{EngineError, RivalEngine, SearchResult};
 
+pub mod c_api;
 #[cfg(feature = "jni")]
 pub mod jni_api;
 
