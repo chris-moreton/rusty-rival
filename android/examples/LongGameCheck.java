@@ -1,6 +1,6 @@
-// A 600-ply line through the JNI bindings, run by check-host.sh under -Xcheck:jni,
-// which reports any native call that holds too many local references (NET-2204
-// review: before Android 8 a native call may hold only 512).
+// Reference code: a 600-ply game, one search per move, as a long game in the app runs. Copy it into a
+// test or debug screen of the app to check long games on a device (off the main thread). The engine is
+// an Android native library, so this does not run on a desktop JVM against the AAR.
 import com.netsensia.rivalchess.api.RivalEngine;
 import java.util.ArrayList;
 import java.util.Arrays;
