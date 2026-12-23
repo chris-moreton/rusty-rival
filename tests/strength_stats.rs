@@ -9,7 +9,7 @@ use rusty_rival::fen::get_position;
 use rusty_rival::strength::{choose_move, splitmix64, Level};
 use rusty_rival::types::default_search_state;
 
-const RUNGS: [(u64, u32, u8); 14] = [
+const RUNGS: [(u64, u32, u8); 18] = [
     (300, 300, 16),
     (300, 220, 12),
     (400, 160, 10),
@@ -21,9 +21,13 @@ const RUNGS: [(u64, u32, u8); 14] = [
     (3000, 18, 3),
     (4000, 10, 2),
     (1000, 0, 1),
+    (2000, 0, 1),
     (4000, 0, 1),
+    (8000, 0, 1),
     (16000, 0, 1),
+    (32000, 0, 1),
     (64000, 0, 1),
+    (128000, 0, 1),
 ];
 
 fn positions() -> Vec<String> {

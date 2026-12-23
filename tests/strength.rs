@@ -17,7 +17,7 @@ const KIWIPETE: &str = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R 
 const ENDGAME: &str = "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1";
 
 /// The phase A rungs (docs/strength/rungs.csv).
-const RUNGS: [(u64, u32, u8); 14] = [
+const RUNGS: [(u64, u32, u8); 18] = [
     (300, 300, 16),
     (300, 220, 12),
     (400, 160, 10),
@@ -29,9 +29,13 @@ const RUNGS: [(u64, u32, u8); 14] = [
     (3000, 18, 3),
     (4000, 10, 2),
     (1000, 0, 1),
+    (2000, 0, 1),
     (4000, 0, 1),
+    (8000, 0, 1),
     (16000, 0, 1),
+    (32000, 0, 1),
     (64000, 0, 1),
+    (128000, 0, 1),
 ];
 
 fn state() -> SearchState {
