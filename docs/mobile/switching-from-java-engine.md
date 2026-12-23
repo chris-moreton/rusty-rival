@@ -1,0 +1,184 @@
+# Switching the Android app from the Java engine (v41.0.0) to Rusty Rival
+
+This is the short version, for moving an app that uses the Java engine (`rivalchess-uci` v41.0.0, the
+`rival.jar` / `rivalchess-41.0.0.jar`) onto the Rusty Rival Android library. The full guide is
+[android-integration.md](android-integration.md); this page lists what you need to do and every difference
+you will see.
+
+In one line: **replace the jar with the AAR, raise minSdk to 21 if it is lower, recompile, and add
+`engine.close()` where the engine's owner is disposed.** The Java API is the same: the same packages,
+classes, method signatures, enums and exception types.
+
+## 1. Download
+
+The library is published on GitHub as a release titled **"Rival mobile library mobile-vX.Y.Z"**:
+
+`https://github.com/chris-moreton/rusty-rival/releases/tag/mobile-vX.Y.Z`
+
+It is never marked "Latest": that badge belongs to the desktop engine (`vX.Y.Z` releases), so look for the
+release by its title or tag. From it, take:
+
+| File | What it is |
+|---|---|
+| `rival-mobile-X.Y.Z-android.aar` | the library: Java classes plus the native engine for `arm64-v8a`, `armeabi-v7a` and `x86_64` |
+| `rival-mobile-X.Y.Z-SHA256SUMS.txt` | checksums; check with `sha256sum -c --ignore-missing rival-mobile-X.Y.Z-SHA256SUMS.txt` |
+| `rival-mobile-X.Y.Z-examples.zip` | `RivalAppExample.java`, the Java engine's worked example, unchanged; it runs against the AAR |
+| `rival-mobile-X.Y.Z-android-integration.md` | the full guide |
+| `rival-mobile-X.Y.Z-LICENSE.txt`, `…-third-party-notices-android.txt` | the licence and notices (also inside the AAR) |
+
+## 2. Gradle
+
+1. **Remove the Java engine jar** from `app/libs` and from the build. Both contain
+   `com.netsensia.rivalchess.*`, so they cannot be on the classpath together. Check a wildcard such as
+   `fileTree(dir: 'libs', include: ['*.jar'])` no longer picks it up.
+2. **Add the AAR once:**
+
+   ```groovy
+   dependencies {
+       implementation files("libs/rival-mobile-X.Y.Z-android.aar")
+   }
+   ```
+
+3. **minSdk 21** (Android 5.0) or higher. The AAR's manifest declares it, so a lower app minSdk fails the
+   manifest merge.
+4. **compileSdk 21 or higher.** The classes are Java 8 bytecode and use only `java.*` APIs: no Kotlin, no
+   AndroidX, no desugaring needed. (The v41 jar was Java 17 bytecode with the Kotlin standard library inside
+   it; none of that is needed now.) We build and test with Android Gradle Plugin 9.5 and Gradle 9.9; an
+   older plugin that can build a minSdk 21 app should also do, but we have not tested one.
+5. **ABIs.** If the app sets `ndk { abiFilters ... }`, include `arm64-v8a` and `armeabi-v7a` for phones,
+   and `x86_64` for emulators. There is no 32-bit `x86` library, so use an x86_64 emulator image. An App
+   Bundle (or ABI splits) delivers one ABI's library to each device.
+
+Nothing else is needed: no extra dependencies, files, downloads or permissions. The network and the
+opening book are inside the native library, so there are no assets or Java resources to keep.
+
+## 3. ProGuard / R8
+
+- **Add nothing for Rusty Rival.** The AAR carries its own consumer keep rules, and CI checks that a
+  minified, obfuscated release app works with them (and fails without them).
+- **Remove the old engine's rules,** if the app has any: keeps for `com.netsensia.rivalchess`, Kotlin, or the
+  jar's resources (`rival-h64-sb0688.bin`, `rival-book.bin`). They are no longer needed.
+- **Do not strip the native library** (`librusty_rival_ffi.so`), for example with a packaging exclude.
+
+## 4. The API, call by call
+
+Java source that used v41 compiles unchanged. Code compiled against the old jar must be recompiled:
+Kotlin-only members (`RivalEngine.Companion`, `PlayerRating.INSTANCE`) are gone.
+
+| Java engine v41.0.0 | Rusty Rival AAR |
+|---|---|
+| `new RivalEngine()` | the same; **new:** `close()` (section 5) |
+| `START_FEN`, `DEFAULT_OPENING_BOOK_MIN_ELO` (1400) | the same |
+| `setStrengthElo(400..2800)`, `clearStrengthLimit()` | the same |
+| `newGame()` | the same; call it for every game (section 6) |
+| `startSearch(initialFen, moves, chess960, moveTimeMillis)` → `Request` | the same; **new:** an overload with a `SearchCallback` |
+| `Request.stop()`, `isDone()`, `await()` | the same |
+| `Result`: `getStatus`, `getMove`, `getNodes`, `getDepth`, `getElapsedMillis`, `getScore`, `isBookMove` | the same |
+| `inspectPosition(initialFen, moves, chess960)` → `Position`: `getFen`, `getLegalMoves`, `getState` | the same |
+| `Status` (`MOVE`, `STOPPED`, `NO_LEGAL_MOVE`), `State` (7 values) | the same |
+| `setOpeningBook`, `setOpeningBookEnabled`, `isOpeningBookActive`, `setOpeningBookMinElo`, `setOpeningBookSelection` | the same |
+| `PolyglotBook.loadDefault()`, `load(InputStream)`, `load(File)`, `fromBytes(byte[])`, `movesFor(fen)`, `getSize()`, `Selection`, `Entry` | the same; **new:** `close()` |
+| `PlayerRating.START`, `PLACEMENT_GAMES`, `update(...)`, `opponentElo(player[, offset])`, `GameResult` | the same |
+| none | **new:** `getGameSeed()` / `setGameSeed(long)`, `RivalEngine.engineVersion()` |
+
+## 5. Every difference you will see
+
+**Things to add to the app**
+
+- **`engine.close()`** frees the native engine at once. Call it when the screen or controller that owns the
+  engine is disposed. Closing twice does nothing; any other call after it throws `IllegalStateException`. A
+  search still running when you close completes with the best move so far (`MOVE`), so `stop()` it first
+  if you want `STOPPED`. An engine you never close is freed when it is garbage-collected, but don't rely on
+  that.
+- **`PolyglotBook.close()`** frees a book you loaded yourself. Engines already using it keep their own
+  reference, so closing it never breaks a running game. `loadDefault()`'s shared book ignores `close()`.
+
+**Behaviour that changed**
+
+- **Playing strength.** Full strength is a different engine. Its moves will not match v41's, and its
+  strength is not the same.
+- **Elo levels.** The same 400 to 2800 range and the same calls, but the levels are this engine's own
+  calibration: a level's node budget and move choices differ from v41's. **The calibration is still in
+  progress.** The first mobile release is made once the table is final; until then, treat the Elo labels as
+  provisional. A level is bound by its node budget, not the move time, as in v41, so it plays the same on
+  any phone.
+- **Memory.** Each engine has a 16 MiB hash (v41: 8 MiB), the size the levels are calibrated at. It is
+  native memory, not Java heap, so look at "Native" in the Android Studio memory profiler, not "Java". On
+  an API 21 emulator, one engine added about 25 MB to the process's peak. Measure on a real phone.
+- **Score.** For a `MOVE` result, `getScore()` is now present whenever the search completed at least one
+  iteration, including when its time ran out part-way through an iteration; v41 returned null then. It is
+  still null for a `STOPPED` result and for a book move, so treat it as optional.
+- **Castling spellings.** Both spellings are accepted in both modes: `e1h1` for an orthodox castle with
+  `chess960` false, and `e1g1` with `chess960` true where that can only be the castle. v41 rejected these.
+  The moves the engine returns are written exactly as in v41.
+- **Error messages.** Descriptive (`Illegal move at ply 5: a1a8`) where v41 often said
+  `Failed requirement.` The exception types are the same, so match on the type, not the text.
+- **New-game safety net.** As in v41, a level's random choices come from a game seed that `newGame()`
+  draws, so games without `newGame()` repeat. New: a search whose start FEN or first move differs from the
+  previous search's also gets a new seed (section 6).
+
+**The same as v41**
+
+These were cross-checked against the v41 jar: 26,980 lines from 3,000 random games, plus Chess960 and
+castling-rights edge cases.
+
+- the FENs `inspectPosition` returns;
+- the legal-move lists;
+- the game states: checkmate, stalemate, insufficient material, fifty-move, threefold and check;
+- which FENs and moves are refused.
+
+**Also unchanged:**
+
+- the threading model: one search at a time, its own worker thread per search, and every other call
+  throws `IllegalStateException` while a search runs;
+- the move-time range (25 ms to one hour) and its safety margin;
+- the opening book file, byte for byte;
+- the book rules;
+- the rating maths.
+
+## 6. `newGame()` for every game
+
+Call `engine.newGame()` once at the start of every game, after any previous request has finished. It clears
+the search tables and draws the new game's seed, and it keeps the level and book settings. Without it, a
+level makes the same choices game after game.
+
+As a safety net, a search is also treated as a new game if its start FEN differs from the previous
+search's, or its first move does. Takebacks keep the seed, with one exception: with the engine Black, taking
+back the first move and playing a different one counts as a new game. Don't rely on the safety net: a new
+game that opens with the same first move as the last one only gets a new seed from `newGame()`.
+
+To replay a game exactly, log `getGameSeed()` with it and call `setGameSeed(seed)` before replaying the
+moves. The seed is 64 bits in a signed `long`, so it may be negative. Store it as a `long`, or as text with
+`Long.toString` / `Long.parseLong`.
+
+## 7. Opening book and levels, in brief
+
+```java
+RivalEngine engine = new RivalEngine();                // off the main thread
+engine.setOpeningBook(PolyglotBook.loadDefault());     // Rival's Lichess book, as in v41
+engine.newGame();
+engine.setStrengthElo(1200);                           // or clearStrengthLimit() for full strength
+RivalEngine.Result r = engine.startSearch(RivalEngine.START_FEN, moves, false, 500).await();
+// ...
+engine.close();                                        // when the owner is disposed
+```
+
+- **When the book is used:** full strength and levels from 1400 up; `setOpeningBookMinElo` changes the
+  threshold. Never in Chess960.
+- **A book move** returns at once, with `isBookMove()` true, zero nodes, depth and time, and a null score.
+  Add any "thinking" pause in the UI.
+- **Settings across games:** the level and the book settings stay across `newGame()`, as in v41. Change
+  them only while no search is running.
+- **The player's rating:** `PlayerRating` is unchanged. Start at 600; pick the opponent with
+  `opponentElo(rating)` at the start of a game; `update(...)` at the end. K is 64 for the first 20 rated
+  games, then 24.
+
+## 8. Checking the switch
+
+1. Build the app's release variant (minified) and play a game at full strength and at a level, with the book
+   on.
+2. Run `RivalAppExample.java` from the examples zip if you want a known-good reference for every call.
+3. Watch the log for `UnsatisfiedLinkError`. It means the device's ABI was filtered out (section 2, step 5) or the
+   native library was stripped (section 3).
+
+Questions go to Chris.

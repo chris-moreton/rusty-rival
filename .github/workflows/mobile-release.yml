@@ -184,13 +184,14 @@ jobs:
           p="rival-mobile-$VERSION"
           cp LICENSE "dist/$p-LICENSE.txt"
           cp docs/mobile/android-integration.md "dist/$p-android-integration.md"
+          cp docs/mobile/switching-from-java-engine.md "dist/$p-switching-from-java-engine.md"
           cp docs/mobile/ios-integration.md "dist/$p-ios-integration.md"
           (cd android/examples && zip -qr "$GITHUB_WORKSPACE/dist/$p-examples.zip" .)
           (cd dist && sha256sum -- * > "$p-SHA256SUMS.txt")
           {
             echo "Rival mobile library $VERSION, built from Rusty Rival engine $engine (commit $GITHUB_SHA)."
             echo
-            echo "- \`$p-android.aar\`: the Android library (arm64-v8a, armeabi-v7a, x86_64; minSdk 21). Guide: \`$p-android-integration.md\`."
+            echo "- \`$p-android.aar\`: the Android library (arm64-v8a, armeabi-v7a, x86_64; minSdk 21). Guide: \`$p-android-integration.md\`; moving from the Java engine v41.0.0: \`$p-switching-from-java-engine.md\`."
             echo "- \`$p-swift-package.zip\`: the Swift package with its XCFramework, added as a local package (Xcode 16+). \`$p-ios-xcframework.zip\` is the XCFramework alone; its SwiftPM checksum is in the \`.swiftpm-checksum\` file. Guide: \`$p-ios-integration.md\`."
             echo "- \`$p-examples.zip\`: the Java examples. \`$p-SHA256SUMS.txt\`: checksums of every file."
             echo

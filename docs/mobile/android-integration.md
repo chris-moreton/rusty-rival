@@ -1,5 +1,8 @@
 # Using Rusty Rival from the Android app
 
+Moving from the Java engine (v41.0.0)? Start with the short checklist,
+[switching-from-java-engine.md](switching-from-java-engine.md).
+
 Rusty Rival replaces the Java engine (`rivalchess-uci`, `rival.jar`). It comes as one AAR,
 `rival-mobile-<version>-android.aar`. The AAR has the **same Java API** as the Java engine:
 
