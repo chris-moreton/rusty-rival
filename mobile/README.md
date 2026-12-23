@@ -73,6 +73,8 @@ uses today:
 | `Result` (status, move, nodes, depth, elapsed, score, isBookMove) | `SearchResult` (same fields; `Status::{Move, Stopped, NoLegalMove}`) |
 | `inspectPosition(fen, moves, chess960)` | `inspect_position(...)` -> `PositionInfo { fen, legal_moves, state: GameState }` |
 | `newGame()`, `setStrengthElo(elo)`, `clearStrengthLimit()` | `new_game()`, `set_strength_elo(elo)`, `clear_strength_limit()` |
+| `setOpeningBook(PolyglotBook.loadDefault())`, `setOpeningBookEnabled`, `isOpeningBookActive`, `setOpeningBookMinElo`, `setOpeningBookSelection` | `set_opening_book(Some(RivalEngine::bundled_book()))`, `set_opening_book_enabled`, `is_opening_book_active`, `set_opening_book_min_elo`, `set_opening_book_selection` |
+| `PolyglotBook.load / fromBytes / movesFor` | `PolyglotBook::load / from_bytes / moves_for` (NET-2201) |
 | `IllegalArgumentException` / `IllegalStateException` / `ExecutionException` | `EngineError::{InvalidFen, IllegalMove, InvalidArgument}` / `Busy` / `Internal` |
 
 The details match Java:
@@ -84,6 +86,13 @@ The details match Java:
 - FEN rules, move-token rules, game-state precedence, insufficient material, repetition (with en passant
   rights) and the FEN written by `inspect_position` all follow Java.
 
+The opening book behaves as in Java:
+- It is off until a book is set, and stays set and enabled across `new_game`.
+- A book move comes back at once, with `is_book_move`, zero nodes, depth and time, and no score.
+- Only legal book moves are played.
+- The book is never used in Chess960, and never at levels below the minimum Elo (1400 unless changed).
+- Selection is weighted random by default, or `Best`.
+
 `tests/crosscheck.rs` compares `inspect_position` with the Java engine on 1,084 lines. See
 `tools/java-crosscheck/`.
 
@@ -94,6 +103,6 @@ Differences from Java:
     nothing between, `e1c1` castling with a b1 rook). Java rejects these too.
   Where the two spellings could mean different moves (`f1g1` beside a rook on h1), the king step wins, as in Java.
 - The score is given whenever an iteration completed. Java leaves it out when its search was aborted.
-- Strength levels (NET-2200) and the opening book (NET-2201) are not wired in yet. `set_strength_elo` checks
-  and records the level, and searches play at full strength until then.
+- Strength levels (NET-2200) are not wired in yet. `set_strength_elo` checks and records the level, and
+  searches play at full strength until then. The level already decides book use, as in Java.
 

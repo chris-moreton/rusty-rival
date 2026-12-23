@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 
+use rusty_rival::book::{book_allowed, BookSelection, PolyglotBook, DEFAULT_BOOK_MIN_ELO};
 use rusty_rival::utils::format_uci_score;
 
 use crate::position::{self, GameState};
@@ -29,6 +30,9 @@ pub const MAX_MOVE_TIME_MS: u64 = 60 * 60 * 1000;
 pub const MIN_ELO: i32 = 400;
 /// Highest strength level, in Elo.
 pub const MAX_ELO: i32 = 2800;
+/// Limited-strength levels below this Elo do not use the opening book unless
+/// the app changes it (Java `DEFAULT_OPENING_BOOK_MIN_ELO`).
+pub const DEFAULT_OPENING_BOOK_MIN_ELO: i32 = DEFAULT_BOOK_MIN_ELO;
 /// The standard start position.
 pub const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -174,6 +178,10 @@ struct Inner {
     /// Drawn at `new_game`: the strength module's per-game seed (NET-2200).
     game_seed: u64,
     random: Random,
+    book: Option<Arc<PolyglotBook>>,
+    book_enabled: bool,
+    book_min_elo: i32,
+    book_selection: BookSelection,
 }
 
 impl Inner {
@@ -183,6 +191,20 @@ impl Inner {
         } else {
             Ok(())
         }
+    }
+
+    /// A legal book move for the line's position when the book applies: a
+    /// book set and enabled, an orthodox game, a legal move to play, and full
+    /// strength or a level from the book's minimum Elo up.
+    fn book_move(&mut self, line: &position::Line, legal: &[String], chess960: bool) -> Option<String> {
+        let book = self.book.clone()?;
+        if !self.book_enabled || legal.is_empty() || !book_allowed(chess960, self.strength_elo, self.book_min_elo) {
+            return None;
+        }
+        let random = self.random.next_f64();
+        book.choose(&position::current_fen(line), self.book_selection, random, |m| {
+            legal.iter().any(|l| l == m)
+        })
     }
 
     /// The engine, made afresh if the last one was lost (a worker that
@@ -251,6 +273,15 @@ impl Drop for Publisher {
 #[cfg(test)]
 static PANIC_IN_NEXT_WORKER: AtomicBool = AtomicBool::new(false);
 
+/// Makes the next worker wait this long before it publishes, to test that a
+/// stop always wins over a result not yet published.
+#[cfg(test)]
+static DELAY_NEXT_WORKER_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The test switches above are process-wide: tests that use them run one at a time.
+#[cfg(test)]
+static TEST_SWITCHES: Mutex<()> = Mutex::new(());
+
 impl RivalEngine {
     /// The standard start position.
     pub const START_FEN: &'static str = START_FEN;
@@ -274,6 +305,10 @@ impl RivalEngine {
                     strength_elo: None,
                     game_seed,
                     random,
+                    book: None,
+                    book_enabled: true,
+                    book_min_elo: DEFAULT_OPENING_BOOK_MIN_ELO,
+                    book_selection: BookSelection::WeightedRandom,
                 }),
             }),
         })
@@ -305,6 +340,65 @@ impl RivalEngine {
     /// The strength level in Elo, or `None` at full strength.
     pub fn strength_elo(&self) -> Option<i32> {
         self.shared.lock().strength_elo
+    }
+
+    /// The opening book bundled with the engine (Rival's own book from the
+    /// Lichess database), read on first use and shared by every engine.
+    pub fn bundled_book() -> Arc<PolyglotBook> {
+        static BUNDLED: std::sync::OnceLock<Arc<PolyglotBook>> = std::sync::OnceLock::new();
+        // Parsed here from the embedded bytes, not cloned from the engine
+        // crate's own copy, so a process holds the book once.
+        BUNDLED
+            .get_or_init(|| Arc::new(PolyglotBook::from_bytes(PolyglotBook::bundled_bytes()).expect("the bundled book is valid")))
+            .clone()
+    }
+
+    /// Give the engine an opening book, or remove it with `None`. With a book
+    /// set and enabled (the default), a search in an orthodox position the
+    /// book covers returns a legal book move at once instead of searching.
+    /// Full strength and levels from the book's minimum Elo upwards use it;
+    /// weaker levels and Chess960 games never do. One book can be shared by
+    /// several engines.
+    pub fn set_opening_book(&self, book: Option<Arc<PolyglotBook>>) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        inner.book = book;
+        Ok(())
+    }
+
+    /// Turn the opening book on or off without removing it.
+    pub fn set_opening_book_enabled(&self, enabled: bool) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        inner.book_enabled = enabled;
+        Ok(())
+    }
+
+    /// True when a book is set and enabled.
+    pub fn is_opening_book_active(&self) -> bool {
+        let inner = self.shared.lock();
+        inner.book.is_some() && inner.book_enabled
+    }
+
+    /// The lowest strength level, 400 to 2800, that uses the book;
+    /// [`DEFAULT_OPENING_BOOK_MIN_ELO`] unless changed. Full strength always
+    /// uses it.
+    pub fn set_opening_book_min_elo(&self, elo: i32) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        if !(MIN_ELO..=MAX_ELO).contains(&elo) {
+            return Err(EngineError::InvalidArgument(format!("Elo must be in {}..{}", MIN_ELO, MAX_ELO)));
+        }
+        inner.book_min_elo = elo;
+        Ok(())
+    }
+
+    /// How to choose between several book moves; weighted random by default.
+    pub fn set_opening_book_selection(&self, selection: BookSelection) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        inner.book_selection = selection;
+        Ok(())
     }
 
     /// Forget the last game: cleared hash and search tables. Keeps the level.
@@ -364,6 +458,7 @@ impl RivalEngine {
             .iter()
             .map(|&m| position::uci(&line.position, m, chess960))
             .collect();
+        let book_move = inner.book_move(&line, &legal, chess960);
 
         let job = Arc::new(Job {
             stop: Arc::new(AtomicBool::new(false)),
@@ -394,6 +489,13 @@ impl RivalEngine {
                 };
                 let searched = if legal.is_empty() {
                     Ok(SearchResult::without_move(Status::NoLegalMove))
+                } else if let Some(book_move) = book_move {
+                    Ok(SearchResult {
+                        status: Status::Move,
+                        uci_move: Some(book_move),
+                        is_book_move: true,
+                        ..SearchResult::without_move(Status::Move)
+                    })
                 } else {
                     publisher
                         .engine()
@@ -404,6 +506,8 @@ impl RivalEngine {
                 if PANIC_IN_NEXT_WORKER.swap(false, Ordering::SeqCst) {
                     panic!("test: worker panic outside the search");
                 }
+                #[cfg(test)]
+                thread::sleep(std::time::Duration::from_millis(DELAY_NEXT_WORKER_MS.swap(0, Ordering::SeqCst)));
                 publisher.publish(searched);
             });
         match spawned {
@@ -491,6 +595,11 @@ impl Random {
         Random(hasher.finish() | 1)
     }
 
+    /// Uniform in [0, 1).
+    fn next_f64(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
     fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
         x ^= x >> 12;
@@ -506,7 +615,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stop_before_publication_beats_a_book_move() {
+        let _switches = lock(&TEST_SWITCHES);
+        // A one-entry book: the start position (Polyglot key 463b96181691fc9c)
+        // plays d2d4 (raw move: from d2 = 11, to d4 = 27).
+        let mut bytes = 0x463b_9618_1691_fc9c_u64.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&((11u16 << 6) | 27).to_be_bytes());
+        bytes.extend_from_slice(&1u16.to_be_bytes());
+        bytes.extend_from_slice(&0u32.to_be_bytes());
+        let e = RivalEngine::new().unwrap();
+        e.set_opening_book(Some(Arc::new(PolyglotBook::from_bytes(&bytes).unwrap())))
+            .unwrap();
+        let unstopped = e.start_search(START_FEN, &[], false, 100).unwrap().wait().unwrap();
+        assert!(unstopped.is_book_move);
+        assert_eq!(unstopped.uci_move.as_deref(), Some("d2d4"));
+        for _ in 0..5 {
+            // The worker holds its book move for 200 ms; the stop lands first.
+            DELAY_NEXT_WORKER_MS.store(200, Ordering::SeqCst);
+            let request = e.start_search(START_FEN, &[], false, 100).unwrap();
+            request.stop();
+            let r = request.wait().unwrap();
+            assert_eq!(r.status, Status::Stopped);
+            assert_eq!(r.uci_move, None);
+            assert!(!r.is_book_move);
+        }
+    }
+
+    #[test]
     fn a_worker_that_panics_outside_the_search_leaves_the_engine_usable() {
+        let _switches = lock(&TEST_SWITCHES);
         let e = RivalEngine::new().unwrap();
         PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
         let request = e.start_search(START_FEN, &[], false, 50).unwrap();
