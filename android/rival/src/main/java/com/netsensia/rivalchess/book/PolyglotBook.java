@@ -14,7 +14,7 @@ import java.util.List;
  * {@code com.netsensia.rivalchess.book.PolyglotBook}. A book is immutable: one book can be shared
  * by several engines and threads.
  */
-public final class PolyglotBook {
+public final class PolyglotBook implements AutoCloseable {
     static {
         System.loadLibrary("rusty_rival_ffi");
     }
@@ -32,7 +32,7 @@ public final class PolyglotBook {
         private final String move;
         private final int weight;
 
-        Entry(String move, int weight) {
+        public Entry(String move, int weight) {
             this.move = move;
             this.weight = weight;
         }
@@ -47,7 +47,8 @@ public final class PolyglotBook {
 
     private static PolyglotBook bundled;
 
-    private final long handle;
+    /** The native book; 0 once closed. Engines that use the book hold their own reference to it. */
+    private long handle;
 
     private PolyglotBook(long handle) {
         this.handle = handle;
@@ -76,33 +77,50 @@ public final class PolyglotBook {
 
     /** Throws IllegalArgumentException if the data is not a sorted Polyglot book. */
     public static PolyglotBook fromBytes(byte[] data) {
-        if (data == null) throw new IllegalArgumentException("data is null");
+        if (data == null) throw new NullPointerException("data");
         return new PolyglotBook(nativeFromBytes(data));
     }
 
     /** The number of entries. */
-    public int getSize() {
-        return nativeSize(handle);
+    public synchronized int getSize() {
+        return nativeSize(nativeHandle());
     }
 
     /** The book moves for a position, highest weight first; IllegalArgumentException for a bad FEN. */
-    public List<Entry> movesFor(String fen) {
-        String[] flat = nativeMovesFor(handle, fen);
+    public synchronized List<Entry> movesFor(String fen) {
+        String[] flat = nativeMovesFor(nativeHandle(), fen);
         List<Entry> entries = new ArrayList<>(flat.length / 2);
         for (int i = 0; i + 1 < flat.length; i += 2) entries.add(new Entry(flat[i], Integer.parseInt(flat[i + 1])));
         return Collections.unmodifiableList(entries);
     }
 
-    /** For RivalEngine: the native handle. */
-    public long handle() {
+    /**
+     * Internal, for {@code RivalEngine}: the native handle. Call it holding this book's monitor.
+     * Not part of the Java engine's API.
+     */
+    public synchronized long nativeHandle() {
+        if (handle == 0) throw new IllegalStateException("The book is closed");
         return handle;
     }
 
+    /**
+     * Frees this book's memory. Engines already using it keep their own reference, so they go on
+     * using it. Closing again does nothing; {@link #loadDefault()}'s shared book ignores close.
+     */
+    @Override
+    public synchronized void close() {
+        if (handle != 0 && this != bundled) {
+            nativeFree(handle);
+            handle = 0;
+        }
+    }
+
+    /** A fallback only: an unclosed book is freed when it is collected. */
     @SuppressWarnings("deprecation")
     @Override
     protected void finalize() throws Throwable {
         try {
-            nativeFree(handle);
+            close();
         } finally {
             super.finalize();
         }

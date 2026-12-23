@@ -7,8 +7,14 @@ name: Android library
 # then the instrumented tests on an Android emulator.
 jobs:
   android:
-    name: AAR build, JVM example and emulator tests
+    name: AAR build, JVM checks and emulator tests (API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The AAR's minSdk (Android 5.0, whose JNI allows 512 local references
+        # per native call) and a current Android.
+        api-level: [21, 34]
     permissions:
       contents: read
     steps:
@@ -30,7 +36,7 @@ jobs:
         run: |
           cargo install cargo-ndk --version 4.1.2 --locked
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
-      - name: Java API on a desktop JVM (RivalAppExample, unchanged from the Java engine)
+      - name: Java API on a desktop JVM (RivalAppExample unchanged, a 600-ply line under -Xcheck:jni)
         run: android/check-host.sh
       - name: Build the AAR (arm64-v8a, armeabi-v7a, x86_64)
         working-directory: android
@@ -40,17 +46,17 @@ jobs:
           unzip -l rival/build/outputs/aar/rival-release.aar | grep -E '\.so|classes.jar'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: rusty-rival-aar
+          name: rusty-rival-aar-api${{ matrix.api-level }}
           path: android/rival/build/outputs/aar/rival-release.aar
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Instrumented tests on an emulator (API 34, x86_64)
+      - name: Instrumented tests on an emulator (x86_64)
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           working-directory: android
