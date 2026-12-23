@@ -581,7 +581,8 @@ pub extern "C" fn rr_rating_update(player: f64, opponent: i32, result: i32, game
             2 => GameResult::Win,
             _ => return Err(invalid("result must be 0 (loss), 1 (draw) or 2 (win)")),
         };
-        let games = u32::try_from(games_already_rated).unwrap_or(0);
+        // As Java: require(gamesAlreadyRated >= 0).
+        let games = u32::try_from(games_already_rated).map_err(|_| invalid("games_already_rated must not be negative"))?;
         rating::update(player, opponent, result, games).map_err(|e| invalid(&format!("{}", e)))
     })
 }

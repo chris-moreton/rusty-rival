@@ -261,6 +261,7 @@ final class RivalEngineTests: XCTestCase {
         XCTAssertEqual(PlayerRating.start, 600)
         XCTAssertEqual(try PlayerRating.update(player: 600, opponent: 600, result: .win, gamesAlreadyRated: 0), 632)
         XCTAssertEqual(try PlayerRating.update(player: 600, opponent: 600, result: .draw, gamesAlreadyRated: 20), 600)
+        XCTAssertThrowsError(try PlayerRating.update(player: 600, opponent: 600, result: .loss, gamesAlreadyRated: -5))
         XCTAssertEqual(try PlayerRating.opponentElo(player: 600.4), 600)
         XCTAssertEqual(try PlayerRating.opponentElo(player: 100), 400)
         XCTAssertEqual(try PlayerRating.opponentElo(player: 2700, offset: 200), 2800)

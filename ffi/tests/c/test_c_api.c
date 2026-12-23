@@ -193,6 +193,8 @@ static void test_rating(void) {
     CHECK(rr_rating_opponent_elo(2700, 200, &err) == 2800);
     CHECK(rr_rating_update(600, 600, 7, 0, &err) == 600 && err.code == RR_INVALID_ARGUMENT);
     rr_error_clear(&err);
+    CHECK(rr_rating_update(600, 600, RR_RESULT_LOSS, -5, &err) == 600 && err.code == RR_INVALID_ARGUMENT);
+    rr_error_clear(&err);
 }
 
 static void test_free_while_searching(void) {
