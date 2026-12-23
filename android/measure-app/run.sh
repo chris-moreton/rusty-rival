@@ -9,7 +9,16 @@ pkg=com.netsensia.rivalchess.measure
 "$adb" install -r "$here/build/outputs/apk/release/measure-app-release.apk"
 "$adb" shell am start -S -n "$pkg/.MeasureActivity" --ez autorun true
 sleep 2
-pid="$("$adb" shell ps | tr -d '\r' | awk -v p="$pkg" '$NF == p { print $2; exit }')"
+# pidof (Android 7+); before that, toolbox ps lists every process. On Android
+# 8+ plain ps lists only the shell's own, so pidof comes first.
+pid="$("$adb" shell pidof "$pkg" 2>/dev/null | tr -d '\r' || true)"
+if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+    pid="$("$adb" shell ps | tr -d '\r' | awk -v p="$pkg" '$NF == p { print $2; exit }')"
+fi
+if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+    echo "measure-app: the app is not running" >&2
+    exit 1
+fi
 for _ in $(seq 1 300); do
     log="$("$adb" logcat -d -s RIVAL_MEASURE:* | grep -E "\( *$pid\)" | sed 's/^.*RIVAL_MEASURE[^:]*: //' || true)"
     if grep -q "^saved " <<<"$log"; then
