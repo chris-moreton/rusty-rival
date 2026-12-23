@@ -144,4 +144,5 @@ jobs:
             --verify-tag
       - name: Dry run
         if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mobile-v')) }}
-        run: echo "Dry run: no release created. The files above are in the workflow's artifacts."
+        run: |
+          echo "Dry run - no release created. The files above are in the workflow's artifacts."

@@ -67,8 +67,10 @@ jobs:
           working-directory: android
           # The instrumented tests, then the R8-minified consumer app
           # (minified-app/run-check.sh), which fails if the AAR's keep rules
-          # miss anything the native library calls.
+          # miss anything the native library calls, then the negative control
+          # (the same app built without those rules must fail).
           script: |
             ./gradlew --no-daemon :rival:connectedDebugAndroidTest -PrivalAbis=x86_64
             ./gradlew --no-daemon :minified-app:assembleRelease -PrivalAbis=x86_64 -PskipCargo
             minified-app/run-check.sh
+            minified-app/negative-control.sh

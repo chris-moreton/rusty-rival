@@ -9,7 +9,9 @@ apk="$here/build/outputs/apk/release/minified-app-release.apk"
 run="run$(date +%s%N)"
 "$adb" shell am force-stop com.netsensia.rivalchess.r8check
 "$adb" shell am start -n com.netsensia.rivalchess.r8check/.CheckActivity -e run "$run"
-for _ in $(seq 1 120); do
+# R8_CHECK_TIMEOUT: seconds to wait (default 120; the CI negative control uses less).
+timeout="${R8_CHECK_TIMEOUT:-120}"
+for _ in $(seq 1 "$timeout"); do
     log="$("$adb" logcat -d -s RIVAL_R8_CHECK:* | grep -F "$run" || true)"
     if grep -q "RESULT ok" <<<"$log"; then
         echo "$log"
@@ -22,6 +24,6 @@ for _ in $(seq 1 120); do
     fi
     sleep 1
 done
-echo "minified-app: no result after 120 s" >&2
+echo "minified-app: no result after $timeout s" >&2
 "$adb" logcat -d | tail -100
 exit 1
