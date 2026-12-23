@@ -29,7 +29,8 @@ let position = try engine.inspectPosition(fen: RivalEngine.startFEN, moves: ["e2
   throws `.invalidFEN`, `.illegalMove` or `.invalidArgument`.
 - **Other types:** `PolyglotBook` (`.bundled`, `init(data:)`, `moves(for:)`), and `PlayerRating` with
   `GameResult`.
-- **Releasing an engine** stops its search.
+- **Releasing an engine** stops its search: a request still running completes with the best move so far
+  (`.move`); call `stop()` first for `.stopped`.
 - **Hash:** 16 MiB on every platform, the Hash the strength levels are calibrated at (the Java engine used 8).
 - **Games and seeds:** call `newGame()` for each game: a level's seeded choices come from the game seed.
   `gameSeed` / `setGameSeed(_:)` read and set it, to replay a game.
@@ -63,10 +64,11 @@ Strength levels (NET-2200) are covered: a level's search does not depend on the 
 ## App Store notes
 
 - **Bitcode** is not used. Xcode no longer accepts it.
-- **Privacy manifest:** CI lists the required-reason API symbols the iOS library references. The only one
-  matched is `sysctlbyname`, which is not on Apple's required-reason list. There are no file-timestamp,
-  disk-space or boot-time APIs. So no privacy manifest is needed for the library today. CI keeps printing
-  the list, so a change is visible.
+- **Privacy manifest:** the iOS library references none of Apple's required-reason APIs that are callable
+  from C (file timestamp: `stat`, `fstat`, `lstat`, `fstatat`, `getattrlist` and its relatives; disk space:
+  `statfs`, `statvfs` and their `f` forms; boot time: `mach_absolute_time`), so it needs no privacy manifest.
+  `apple.yml` fails if one ever appears, so that a manifest is added rather than missed. (`sysctlbyname`,
+  which Rust's standard library uses, is not on Apple's list.)
 - **Private APIs:** none. The library links only libSystem.
 - **Size:** each static library in the XCFramework is large (about 32 MB for arm64, 153 MB for the whole
   XCFramework, 44 MB zipped) because it is unlinked object code. What an app ships is the size after linking

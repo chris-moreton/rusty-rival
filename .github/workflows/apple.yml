@@ -48,8 +48,19 @@ jobs:
         run: |
           du -sh apple/RustyRivalFFI.xcframework
           ls -l target/aarch64-apple-ios/release/librusty_rival_ffi.a
-          echo "Required-reason API symbols referenced by the iOS library (privacy manifest):"
-          nm -u target/aarch64-apple-ios/release/librusty_rival_ffi.a 2>/dev/null | grep -E '_(mach_absolute_time|stat|fstat|lstat|fstatat|statfs|fstatfs|getattrlist|fgetattrlist|getattrlistbulk|setattrlist|utimes|futimes|utimensat|futimens|clock_gettime|sysctl|sysctlbyname)$' | sort -u || true
+          # Apple's required-reason APIs callable from C (file timestamp, system
+          # boot time, disk space; the others are Foundation-only). If the
+          # library ever references one, it needs a privacy manifest with a
+          # reason: fail so that is decided, not missed. ($INODE64 variants are
+          # the same calls.)
+          listed='_(stat|fstat|lstat|fstatat|getattrlist|fgetattrlist|getattrlistat|getattrlistbulk|statfs|fstatfs|statvfs|fstatvfs|mach_absolute_time)(\$INODE64)?$'
+          found=$(nm -u target/aarch64-apple-ios/release/librusty_rival_ffi.a 2>/dev/null | grep -E "$listed" | sort -u || true)
+          if [ -n "$found" ]; then
+            echo "::error::the iOS library references required-reason APIs; add a privacy manifest with reasons:"
+            echo "$found"
+            exit 1
+          fi
+          echo "No required-reason API symbols in the iOS library: no privacy manifest needed."
       - name: Zip the XCFramework
         run: cd apple && zip -qr RustyRivalFFI.xcframework.zip RustyRivalFFI.xcframework && ls -l RustyRivalFFI.xcframework.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
