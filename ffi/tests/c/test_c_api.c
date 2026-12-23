@@ -186,6 +186,14 @@ static void test_book(RrEngine *e) {
     CHECK(rr_engine_set_opening_book(e, NULL, &err));
 }
 
+static void test_game_seed(RrEngine *e) {
+    RrError err = {0};
+    CHECK(rr_engine_set_game_seed(e, 12345, &err));
+    CHECK(rr_engine_game_seed(e) == 12345);
+    CHECK(rr_engine_new_game(e, &err));
+    CHECK(rr_engine_game_seed(e) != 12345);
+}
+
 static void test_rating(void) {
     RrError err = {0};
     CHECK(rr_rating_update(600, 600, RR_RESULT_WIN, 0, &err) == 632.0);
@@ -224,6 +232,7 @@ int main(void) {
     test_validation_and_states(e);
     test_book(e);
     test_rating();
+    test_game_seed(e);
     rr_engine_free(e);
     test_free_while_searching();
     if (failures) {

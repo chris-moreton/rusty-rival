@@ -205,6 +205,25 @@ pub extern "system" fn Java_com_netsensia_rivalchess_api_RivalEngine_nativeNewGa
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_netsensia_rivalchess_api_RivalEngine_nativeGameSeed<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) -> jlong {
+    entry(&mut env, 0, |_| Ok(engine(handle)?.engine.game_seed() as jlong))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_netsensia_rivalchess_api_RivalEngine_nativeSetGameSeed<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    seed: jlong,
+) {
+    entry(&mut env, (), |_| Ok(engine(handle)?.engine.set_game_seed(seed as u64)?))
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_netsensia_rivalchess_api_RivalEngine_nativeSetOpeningBook<'local>(
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
