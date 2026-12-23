@@ -685,6 +685,27 @@ mod tests {
     }
 
     #[test]
+    fn a_callback_that_panics_after_a_worker_panic_does_not_abort() {
+        // Before the worker body ran inside catch_unwind, the callback ran
+        // from the Publisher's drop during unwinding, and a panicking
+        // callback there aborted the whole process (rival_app_reviewer, #136).
+        let _switches = lock(&TEST_SWITCHES);
+        let e = RivalEngine::new().unwrap();
+        PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
+        let request = e
+            .start_search_with_callback(START_FEN, &[], false, 50, |result| {
+                assert!(matches!(result, Err(EngineError::Internal(_))));
+                panic!("test: the app's callback panics too");
+            })
+            .unwrap();
+        // Still running here: the result was published before the callback.
+        assert!(matches!(request.wait(), Err(EngineError::Internal(_))));
+        e.new_game().unwrap();
+        let next = e.start_search(START_FEN, &["e2e4"], false, 50).unwrap().wait().unwrap();
+        assert_eq!(next.status, Status::Move);
+    }
+
+    #[test]
     fn the_search_budget_keeps_a_margin_of_at_most_half() {
         assert_eq!(search_budget_ms(25), 13);
         assert_eq!(search_budget_ms(60), 30);
