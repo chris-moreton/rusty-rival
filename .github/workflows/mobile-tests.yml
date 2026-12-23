@@ -1,0 +1,25 @@
+on: [push, pull_request]
+
+name: Mobile library tests
+
+# The pull-request CI in build.yml does not run `cargo test`. These are the
+# tests of the code the mobile apps use (NET-2197); add each new test file here.
+jobs:
+  mobile-tests:
+    name: Mobile library tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned to reviewed commits: actions/checkout v4.2.2 and the stable
+      # branch of dtolnay/rust-toolchain as of 2026-09-03 (as in build.yml).
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+      - name: Player rating (NET-2202)
+        env:
+          RUST_MIN_STACK: "67108864"
+        run: cargo test --release --test rating
