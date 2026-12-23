@@ -21,7 +21,8 @@ use rusty_rival::book::{book_allowed, BookSelection, PolyglotBook, DEFAULT_BOOK_
 use rusty_rival::utils::format_uci_score;
 
 use crate::position::{self, GameState};
-use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, SEARCH_STACK_BYTES};
+use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, StrengthLimit, SEARCH_STACK_BYTES};
+use rusty_rival::strength::{game_seed, Level};
 
 /// Shortest move time the API accepts, in milliseconds (Java `MIN_SEARCH_MILLIS`).
 pub const MIN_MOVE_TIME_MS: u64 = 25;
@@ -176,7 +177,8 @@ struct Inner {
     active: Option<Arc<Job>>,
     /// The strength level in Elo, or `None` for full strength.
     strength_elo: Option<i32>,
-    /// Drawn at `new_game`: the strength module's per-game seed (NET-2200).
+    /// Drawn at `new_game`. With the line's start position it makes the
+    /// game's seed for the strength levels (as UCI's `ucinewgame` base seed).
     game_seed: u64,
     random: Random,
     book: Option<Arc<PolyglotBook>>,
@@ -318,8 +320,9 @@ impl RivalEngine {
     /// Play at `elo` (400 to 2800) from the next search on. Stays set across
     /// [`new_game`](Self::new_game).
     ///
-    /// The calibrated levels are NET-2200's; until they land the level is
-    /// recorded and checked, and searches play at full strength.
+    /// The calibrated levels of NET-2200: a level searches with its node
+    /// budget and seeded error model (`rusty_rival::strength::choose_move`,
+    /// as UCI_LimitStrength), not the move time.
     pub fn set_strength_elo(&self, elo: i32) -> Result<(), EngineError> {
         let mut inner = self.shared.lock();
         inner.require_idle()?;
@@ -469,8 +472,23 @@ impl RivalEngine {
         });
         inner.engine()?;
         let engine = inner.engine.take();
+        // At a level: the level's node budget and seeded choices, through the
+        // same strength::choose_move UCI calibrates with; the move time is then
+        // not a limit (as Java's limited mode). Otherwise a timed search.
+        // The game's seed as UCI derives it: the base seed (drawn at new_game)
+        // mixed with the game's first position; it chooses the level's side of
+        // the seam and every seeded choice of the game.
+        let strength = match inner.strength_elo {
+            Some(elo) => {
+                let seed = game_seed(inner.game_seed, &line.start);
+                let level = Level::from_elo(elo, seed).map_err(|e| EngineError::InvalidArgument(format!("{:?}", e)))?;
+                Some(StrengthLimit { level, game_seed: seed })
+            }
+            None => None,
+        };
         let limits = SearchLimits {
             move_time_ms: Some(search_budget_ms(move_time_ms)),
+            strength,
             ..SearchLimits::default()
         };
 
@@ -703,6 +721,43 @@ mod tests {
         e.new_game().unwrap();
         let next = e.start_search(START_FEN, &["e2e4"], false, 50).unwrap().wait().unwrap();
         assert_eq!(next.status, Status::Move);
+    }
+
+    #[test]
+    fn a_level_is_deterministic_for_a_game_seed_and_ignores_the_move_time() {
+        // The test switches are process-wide; hold them so no other test's
+        // switch lands on these searches.
+        let _switches = lock(&TEST_SWITCHES);
+        let seeded = |seed: u64| {
+            let e = RivalEngine::new().unwrap();
+            e.set_strength_elo(1200).unwrap();
+            e.shared.lock().game_seed = seed;
+            e
+        };
+        let a = seeded(42);
+        let b = seeded(42);
+        let line = ["e2e4", "e7e5", "g1f3"];
+        // Same seed, same position: the same choice and nodes; and the move
+        // time (25 ms or 1 s) does not change a level's search.
+        let short = a.start_search(START_FEN, &line, false, 25).unwrap().wait().unwrap();
+        let long = b.start_search(START_FEN, &line, false, 1000).unwrap().wait().unwrap();
+        assert_eq!(short.status, Status::Move);
+        assert_eq!(
+            (short.uci_move.clone(), short.nodes, short.depth),
+            (long.uci_move.clone(), long.nodes, long.depth)
+        );
+        // The level's budget bounds it: far fewer nodes than full strength.
+        let seed = game_seed(42, &rusty_rival::fen::get_position(START_FEN));
+        let level = Level::from_elo(1200, seed).unwrap();
+        assert!(
+            short.nodes <= level.nodes.max(rusty_rival::strength::MIN_NODES) + 64,
+            "{} > {}",
+            short.nodes,
+            level.nodes
+        );
+        a.clear_strength_limit().unwrap();
+        let full = a.start_search(START_FEN, &line, false, 300).unwrap().wait().unwrap();
+        assert!(full.nodes > 10 * short.nodes, "{} vs {}", full.nodes, short.nodes);
     }
 
     #[test]

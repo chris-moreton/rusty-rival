@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use rusty_rival::fen::{set_uci_notation, uci_notation_move};
 use rusty_rival::search::{iterative_deepening, sync_nodes};
+use rusty_rival::strength::{choose_move, Level};
 use rusty_rival::types::{search_state_with_hash_mb, Position, SearchState, StopReason};
 
 mod app;
@@ -116,6 +117,20 @@ pub struct SearchLimits {
     /// Stop after about this many nodes. The search checks the limit every
     /// 1,000 nodes, so a limit below 1,000 searches 1,000.
     pub nodes: Option<u64>,
+    /// Play at a strength level (NET-2200) instead of searching for the best
+    /// move. The level's node budget then bounds the search; the other limits
+    /// are ignored, and a stop still ends it.
+    pub strength: Option<StrengthLimit>,
+}
+
+/// A strength level and the game's seed, for [`SearchLimits::strength`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StrengthLimit {
+    /// The level, from `rusty_rival::strength::Level::from_elo`.
+    pub level: Level,
+    /// The same for a whole game: with the position, it decides the level's
+    /// seeded choices (`rusty_rival::strength::game_seed`).
+    pub game_seed: u64,
 }
 
 /// How a search finished.
@@ -361,6 +376,25 @@ fn run_search(
     state.pondering = Arc::new(AtomicBool::new(false));
 
     let start = Instant::now();
+    if let Some(strength) = limits.strength {
+        // A level is its node budget, not a time (strength.rs's requirements:
+        // one thread, stop cleared, history set, end_time far away). The same
+        // function UCI_LimitStrength calls, so the app plays the calibrated levels.
+        let end = start + NO_TIME_LIMIT;
+        state.end_time = end;
+        state.soft_time_limit = end;
+        state.original_soft_time_limit = end;
+        let r = choose_move(&mut position, state, &strength.level, strength.game_seed);
+        let stopped = state.stop.load(Ordering::Relaxed);
+        return SearchOutcome {
+            best_move: if r.mv == 0 { None } else { Some(uci_notation_move(r.mv)) },
+            score: r.score,
+            depth: r.depth,
+            nodes: r.nodes,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+            finish: if stopped { Finish::Stopped } else { Finish::Completed },
+        };
+    }
     let budget = limits.move_time_ms.map(Duration::from_millis).unwrap_or(NO_TIME_LIMIT);
     let end = start + budget;
     state.end_time = end;

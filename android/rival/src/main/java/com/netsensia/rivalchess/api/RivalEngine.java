@@ -23,7 +23,7 @@ import java.util.concurrent.ExecutionException;
  * <p>Differences from the Java engine: {@link #close()} frees the native engine at once (it is
  * also freed when the object is collected); {@link #startSearch(String, List, boolean, int,
  * SearchCallback)} delivers the result to a callback; both castling spellings are accepted in
- * both modes; strength levels are those of NET-2200.
+ * both modes; strength levels are Rusty Rival's own calibration of the 400 to 2800 scale (NET-2200).
  */
 public final class RivalEngine implements AutoCloseable {
     static {

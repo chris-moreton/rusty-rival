@@ -53,8 +53,8 @@ so already-compiled code does not link). What it can see change:
 - **Book lifetime:** `PolyglotBook.close()` frees a book; engines already using it keep their own reference.
 - **iOS differs:** the Swift API chooses the hash size (`RivalEngine(hashMB:)`) and frees an engine when it is
   released. Here the hash is fixed at the Java facade's 8 MiB, and `close()` frees an engine.
-- **Strength levels:** these come from NET-2200. Until it lands, `setStrengthElo` decides book use and
-  searches play at full strength.
+- **Strength levels:** NET-2200's calibration of the same 400 to 2800 scale. A level is bound by its node
+  budget, not the move time, as in the Java engine.
 
 ## Size
 

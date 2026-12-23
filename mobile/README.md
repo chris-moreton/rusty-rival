@@ -103,6 +103,8 @@ Differences from Java:
     nothing between, `e1c1` castling with a b1 rook). Java rejects these too.
   Where the two spellings could mean different moves (`f1g1` beside a rook on h1), the king step wins, as in Java.
 - The score is given whenever an iteration completed. Java leaves it out when its search was aborted.
-- Strength levels (NET-2200) are not wired in yet. `set_strength_elo` checks and records the level, and
-  searches play at full strength until then. The level already decides book use, as in Java.
+- Strength levels (NET-2200): a level searches through `rusty_rival::strength::choose_move`, the same function
+  UCI's `UCI_LimitStrength` uses for calibration. It is bound by its node budget, not the move time (as Java's
+  limited mode), and a stop still ends it. The game's seed is a base seed drawn at `new_game` mixed with the
+  line's start position, as UCI derives it after `ucinewgame`. The level also decides book use, as in Java.
 

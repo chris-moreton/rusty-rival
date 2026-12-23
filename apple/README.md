@@ -50,7 +50,7 @@ The tests follow the shared test plan, which is also run by the Android instrume
 - releasing a searching engine;
 - concurrent engines, rating and version.
 
-The cases that need strength levels wait for NET-2200.
+Strength levels (NET-2200) are covered: a level's search does not depend on the move time.
 
 ## App Store notes
 

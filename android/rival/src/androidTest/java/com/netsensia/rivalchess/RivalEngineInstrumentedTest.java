@@ -36,7 +36,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The AAR on a device or emulator (NET-2204): the Java engine's RivalEngineTest and
  * RivalEngineBookTest cases through the Java API and JNI, plus what only the Rust library adds.
- * The cases that need strength levels wait for NET-2200.
+ * Strength levels are NET-2200's: the Java test's 256-node budget at 1200 is replaced by "the same
+ * node count whatever the move time".
  */
 @RunWith(AndroidJUnit4.class)
 public class RivalEngineInstrumentedTest {
@@ -65,6 +66,23 @@ public class RivalEngineInstrumentedTest {
         assertTrue("depth=" + timed.getDepth() + ", nodes=" + timed.getNodes(), timed.getDepth() > 1 && timed.getNodes() > 256);
         assertTrue(timed.getScore(), timed.getScore().startsWith("cp "));
         assertTrue(engine.inspectPosition(START, moves(), false).getLegalMoves().contains(timed.getMove()));
+    }
+
+    @Test
+    public void aLevelUsesItsNodeBudgetWhateverTheMoveTime() throws Exception {
+        engine.setStrengthElo(1200);
+        Result shortTime = engine.startSearch(START, moves(), false, 25).await();
+        Result longTime = engine.startSearch(START, moves(), false, 1000).await();
+        for (Result r : Arrays.asList(shortTime, longTime)) {
+            assertEquals(Status.MOVE, r.getStatus());
+            assertTrue(engine.inspectPosition(START, moves(), false).getLegalMoves().contains(r.getMove()));
+        }
+        assertEquals(shortTime.getNodes(), longTime.getNodes());
+        assertEquals(shortTime.getMove(), longTime.getMove());
+        engine.clearStrengthLimit();
+        Result timed = engine.startSearch(START, moves(), false, 800).await();
+        assertTrue("depth=" + timed.getDepth() + ", nodes=" + timed.getNodes(),
+                timed.getDepth() > 1 && timed.getNodes() > 10 * shortTime.getNodes());
     }
 
     @Test
