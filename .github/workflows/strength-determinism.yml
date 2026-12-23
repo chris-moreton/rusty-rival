@@ -1,0 +1,43 @@
+on: [push, pull_request]
+
+name: Strength determinism
+
+# NET-2200: a level must choose the same move on every platform. The golden
+# table (tests/data/strength_golden.txt) is checked on x86_64 by the test
+# suite; this job checks the same table on aarch64 and armv7 under qemu.
+jobs:
+  strength-golden:
+    name: Strength levels choose the same moves on x86_64, aarch64 and armv7
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned to reviewed commits, as in build.yml.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf
+      - name: Golden choices on three architectures
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: rust-lld
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq qemu-user
+          grep -v '^#' tests/data/strength_golden.txt > golden.txt
+          status=0
+          for target in x86_64 aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf; do
+            if [ "$target" = x86_64 ]; then
+              cargo build --release -p rusty-rival --no-default-features --example strength_golden
+              run=target/release/examples/strength_golden
+            else
+              cargo build --release -p rusty-rival --no-default-features --example strength_golden --target "$target"
+              qemu=qemu-aarch64; [ "$target" = armv7-unknown-linux-musleabihf ] && qemu=qemu-arm
+              run="$qemu target/$target/release/examples/strength_golden"
+            fi
+            $run > "got-$target.txt"
+            if cmp -s golden.txt "got-$target.txt"; then echo "$target: identical"; else echo "$target: DIFFERS"; diff golden.txt "got-$target.txt" | head -20; status=1; fi
+          done
+          exit $status

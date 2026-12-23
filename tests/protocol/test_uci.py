@@ -321,6 +321,45 @@ def no_legal_move(d):
     d.finish({"h2h3"})
 
 
+def limit_strength(d):
+    """UCI_LimitStrength (NET-2200): the game seed is announced once per game; a limited move is one
+    search line plus a running count; ponder and infinite hold the bestmove until ponderhit / stop;
+    MultiPV is ignored (one line); ucinewgame prints the finished game's summary."""
+    d.option("UCI_LimitStrength", "true")
+    d.option("Rival_LimitParams", "500,120,8")
+    d.option("Rival_LimitSeed", "17")
+    d.send("ucinewgame")
+    d.pos()
+    d.send("go wtime 1000 btime 1000")
+    lines = d.finish()
+    assert sum(x.startswith("info string strength game seed ") for x in lines) == 1, lines
+    assert any(x.startswith("info string strength move ") for x in lines)
+    d.pos(moves=["e2e4", "e7e5"])
+    d.send("go depth 3")
+    assert not any("game seed" in x for x in d.finish())
+    d.pos(moves=["e2e4"])
+    d.send("go ponder")
+    d.held(0.3)
+    d.send("ponderhit")
+    d.finish()
+    d.send("go infinite")
+    d.held(0.3)
+    d.send("stop")
+    d.finish()
+    d.option("MultiPV", "3")
+    d.send("go depth 3")
+    assert not any(" multipv 2 " in x for x in d.finish())
+    d.option("MultiPV", "1")
+    d.option("UCI_Elo", "2400")
+    d.option("Rival_LimitParams", "auto")
+    d.send("go wtime 1000 btime 1000")
+    d.finish()
+    d.send("ucinewgame")
+    assert d.until("info string strength game summary ")[-1].startswith("info string strength game summary scan ")
+    d.option("UCI_LimitStrength", "false")
+    d.ready()
+
+
 def perft(d):
     """Every row of perft.txt (copied from the Java engine's ci/perft.txt)."""
     for row in PERFT_FILE.read_text().splitlines():
@@ -338,7 +377,7 @@ def perft(d):
 
 
 SECTIONS = [handshake, searches, multipv, mates, show_wdl, no_legal_move, pondering, ponder_waits, move_overhead, bounds,
-            chess960, perft]
+            chess960, limit_strength, perft]
 
 
 def main():
