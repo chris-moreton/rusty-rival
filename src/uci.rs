@@ -1416,6 +1416,10 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                         (Ok(n), Ok(t), Ok(k)) => strength::Level::raw(n, t, k).ok(),
                         _ => None,
                     },
+                    [n, t, k, m] => match (n.parse::<u64>(), t.parse::<u32>(), k.parse::<u8>(), m.parse::<u32>()) {
+                        (Ok(n), Ok(t), Ok(k), Ok(m)) => strength::Level::raw_with_margin(n, t, k, m).ok(),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 match level {
@@ -1424,7 +1428,7 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                         Right(None)
                     }
                     None => {
-                        Left("Rival_LimitParams must be auto or nodes,temperature,candidates (300..=2000000, 0..=1000, 1..=32)".to_string())
+                        Left("Rival_LimitParams must be auto or nodes,temperature,candidates[,margin] (300..=2000000, 0..=1000, 1..=32, 300..=10000)".to_string())
                     }
                 }
             }

@@ -13,7 +13,7 @@ rungs in [`rungs.csv`](rungs.csv), and the fitted labels replace the table befor
 |---|---|---|
 | `UCI_LimitStrength` | false | Play at a level. Off: full strength, unchanged. |
 | `UCI_Elo` | 1600 | The level, 400–2800. |
-| `Rival_LimitParams` | auto | Calibration: raw `nodes,temperature_cp,candidates` (300–2,000,000, 0–1,000, 1–32) instead of `UCI_Elo`; `auto` goes back to `UCI_Elo`. |
+| `Rival_LimitParams` | auto | Calibration: raw `nodes,temperature_cp,candidates[,margin_cp]` (300–2,000,000, 0–1,000, 1–32, 300–10,000; margin 300 if omitted) instead of `UCI_Elo`; `auto` goes back to `UCI_Elo`. |
 | `Rival_LimitSeed` | 0 | The base seed (see below); 0 draws one at random for each game. |
 
 With the limit on:
@@ -46,3 +46,15 @@ With the same position, Hash size and game history, a level makes the same choic
 ## Settings to calibrate and ship with
 
 One thread, Hash 16 MB, cleared at a new game and kept across moves.
+
+## The margin control (phase A2)
+
+A noisy level chooses among the best `candidates` moves that score within **`margin_cp`** of the best. Every phase A rung uses 300 cp, so it never gives away a piece the search can see. Phase B placed the weakest phase A rung at about 740–850 on Stockfish's scale, so the public bottom needs weaker play. The rungs in [`rungs-a2.csv`](rungs-a2.csv) stay at the 300-node floor (still a real search) and widen the margin to 500–5,000 cp, so that, like a beginner, they sometimes leave a piece hanging.
+
+## The public scale (Chris, 23 Dec 2026)
+
+The public numbers **follow Rusty Rival's own games**, as the Java engine's did:
+
+- **Spacing.** A level 200 points higher scores about **76%** (75.97%) against the one below, in self-play. Labels are the fitted self-play ratings plus one offset, with no stretching. Phase C verifies every 200-point step with this rule.
+- **Offset.** The offset ties the labels to Stockfish 18's limited-strength levels with **zero mean difference over the anchored levels** (1320–2500, 0.1 s per move), as the Java scale's zero offset did. It uses the pooled phase B runs if they agree.
+- **Ends.** Self-play spreads levels further apart than Stockfish's scale does (about 200 self-play points per 155 Stockfish points). So the ends drift from Stockfish's numbers: the low levels are weaker, and the high ones stronger, than Stockfish at the same number. This is accepted. Below 1320, where Stockfish has no levels, the scale rests on self-play alone.

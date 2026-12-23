@@ -259,3 +259,20 @@ fn a_limited_levels_book_moves_follow_the_game_seed() {
     let moves: std::collections::HashSet<String> = (1..=24).map(book_move).collect();
     assert!(moves.len() >= 2, "seeds vary the book move: {moves:?}");
 }
+
+#[test]
+fn rival_limit_params_takes_an_optional_margin() {
+    let (mut uci, mut search) = engine(&["Rival_LimitParams value 300,1000,32,5000"]);
+    let level = uci.limit_params.unwrap();
+    assert_eq!(
+        (level.nodes, level.temperature_cp, level.candidates, level.margin_cp),
+        (300, 1000, 32, 5000)
+    );
+    assert_eq!(
+        run_command_test(&mut uci, &mut search, "setoption name Rival_LimitParams value 300,220,12"),
+        Right(None)
+    );
+    assert_eq!(uci.limit_params.unwrap().margin_cp, 300);
+    let reply = run_command_test(&mut uci, &mut search, "setoption name Rival_LimitParams value 300,220,12,200");
+    assert!(matches!(reply, Left(_)));
+}

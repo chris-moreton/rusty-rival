@@ -19,13 +19,14 @@ pub const POSITIONS: [&str; 6] = [
     "2r3k1/pp3ppp/4p3/3pP3/3P4/P1R5/1P3PPP/6K1 b - - 0 1",
 ];
 
-pub const RUNGS: [(u64, u32, u8); 6] = [
-    (300, 300, 16),
-    (500, 120, 8),
-    (1000, 65, 6),
-    (3000, 18, 3),
-    (1000, 0, 1),
-    (16000, 0, 1),
+pub const RUNGS: [(u64, u32, u8, u32); 7] = [
+    (300, 300, 16, 300),
+    (500, 120, 8, 300),
+    (1000, 65, 6, 300),
+    (3000, 18, 3, 300),
+    (1000, 0, 1, 300),
+    (16000, 0, 1, 300),
+    (300, 1000, 32, 5000),
 ];
 
 pub const SEEDS: [u64; 4] = [0, 1, 17, 0xDEAD_BEEF];
@@ -34,16 +35,21 @@ pub const SEEDS: [u64; 4] = [0, 1, 17, 0xDEAD_BEEF];
 pub fn table() -> Vec<String> {
     let mut lines = Vec::new();
     for (p, fen) in POSITIONS.iter().enumerate() {
-        for (n, t, k) in RUNGS {
-            let level = Level::raw(n, t, k).unwrap();
+        for (n, t, k, m) in RUNGS {
+            let level = Level::raw_with_margin(n, t, k, m).unwrap();
             for seed in SEEDS {
                 let mut state = default_search_state();
                 state.show_info = false;
                 state.end_time = Instant::now() + Duration::from_secs(3600);
                 let mut position = get_position(fen);
                 let r = choose_move(&mut position, &mut state, &level, splitmix64(seed));
+                let controls = if m == 300 {
+                    format!("{n},{t},{k}")
+                } else {
+                    format!("{n},{t},{k},{m}")
+                };
                 lines.push(format!(
-                    "{p} {n},{t},{k} {seed} {} {} {} {}",
+                    "{p} {controls} {seed} {} {} {} {}",
                     algebraic_move_from_move(r.mv),
                     r.nodes,
                     r.depth,
