@@ -1,3 +1,6 @@
+// Drives the engine through the UCI layer: built with the `uci` feature only.
+#![cfg(feature = "uci")]
+
 use either::{Either, Left, Right};
 use rusty_rival::fen::get_position;
 use rusty_rival::move_constants::START_POS;
