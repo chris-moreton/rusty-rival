@@ -43,8 +43,11 @@ pub use rusty_rival::book::{BookEntry, BookError, BookSelection, PolyglotBook};
 /// The engine's version (the `rusty-rival` package version).
 pub const ENGINE_VERSION: &str = rusty_rival::VERSION;
 
-/// Default transposition table size, as in the Java engine's app facade.
-pub const DEFAULT_HASH_MB: usize = 8;
+/// The app engine's transposition table size: the Hash the strength levels
+/// are calibrated at (NET-2200), so levels play exactly as measured. The Java
+/// facade used 8 MiB; at 8 MiB the top levels choose differently in a few
+/// positions (rival_app_reviewer, #148).
+pub const DEFAULT_HASH_MB: usize = 16;
 
 /// Largest transposition table an engine accepts. Well above what a phone
 /// should use; the limit keeps the size arithmetic safe on 32-bit ARM.

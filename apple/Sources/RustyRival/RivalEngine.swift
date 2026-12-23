@@ -215,10 +215,13 @@ public final class RivalEngine: @unchecked Sendable {
 
     private let handle: OpaquePointer
 
-    /// An engine with a `hashMB` MiB hash (1 to 1024; 8 matches the Java facade),
-    /// at full strength, the opening book off.
-    public init(hashMB: Int = 8) throws {
-        handle = try checked { rr_engine_new(Int32(clamping: hashMB), $0) }!
+    /// The hash size every app engine uses: the Hash the strength levels are
+    /// calibrated at, so a level plays exactly as measured.
+    public static let hashMB = 16
+
+    /// An engine with a 16 MiB hash, at full strength, the opening book off.
+    public init() throws {
+        handle = try checked { rr_engine_new(Int32(RivalEngine.hashMB), $0) }!
     }
 
     deinit {
@@ -235,9 +238,21 @@ public final class RivalEngine: @unchecked Sendable {
         try checked { rr_engine_clear_strength_limit(handle, $0) }
     }
 
-    /// Forgets the last game; keeps the level and the book settings.
+    /// Forgets the last game and draws a new game seed; keeps the level and
+    /// the book settings. Call it for each game: a level's seeded choices come
+    /// from the game seed. (A search whose line neither continues nor takes
+    /// back the previous one also gets a new seed.)
     public func newGame() throws {
         try checked { rr_engine_new_game(handle, $0) }
+    }
+
+    /// The game's base seed: with the start position it decides a level's
+    /// choices. Log it to replay a game.
+    public var gameSeed: UInt64 { rr_engine_game_seed(handle) }
+
+    /// Sets the game's base seed, to replay a game.
+    public func setGameSeed(_ seed: UInt64) throws {
+        try checked { rr_engine_set_game_seed(handle, seed, $0) }
     }
 
     /// Sets the opening book, or removes it with nil.

@@ -288,6 +288,17 @@ final class RivalEngineTests: XCTestCase {
         XCTAssertEqual(try PlayerRating.opponentElo(player: 600.5, offset: 100), 701)
     }
 
+    func testTheGameSeedCanBeReadAndSetForAReplay() throws {
+        try engine.setStrengthElo(800)
+        try engine.setGameSeed(99)
+        XCTAssertEqual(engine.gameSeed, 99)
+        let first = try engine.startSearch(fen: start, moves: ["e2e4"], moveTimeMillis: 25).wait().move
+        try engine.newGame()
+        XCTAssertNotEqual(engine.gameSeed, 99)
+        try engine.setGameSeed(99)
+        XCTAssertEqual(try engine.startSearch(fen: start, moves: ["e2e4"], moveTimeMillis: 25).wait().move, first)
+    }
+
     func testReportsItsVersion() {
         XCTAssertNotNil(RivalEngine.version.range(of: #"^\d+\.\d+\.\d+"#, options: .regularExpression))
     }

@@ -134,9 +134,12 @@ public final class RivalEngine implements AutoCloseable {
     /** The book set with setOpeningBook, kept reachable (the native engine holds its own reference too). */
     private PolyglotBook book;
 
-    /** An engine with an 8 MiB hash, at full strength, the opening book off. */
+    /**
+     * An engine with a 16 MiB hash (the Hash the strength levels are calibrated at; the Java engine
+     * used 8 MiB), at full strength, the opening book off.
+     */
     public RivalEngine() {
-        handle = nativeNew(8);
+        handle = nativeNew(16);
     }
 
     private long handle() {
@@ -181,8 +184,19 @@ public final class RivalEngine implements AutoCloseable {
         nativeSetOpeningBookSelection(handle(), selection == PolyglotBook.Selection.BEST);
     }
 
-    /** Clears game-specific search memory; keeps the level and the book settings. */
+    /**
+     * Clears game-specific search memory and draws a new game seed; keeps the level and the book
+     * settings. Call it for each game: a level's seeded choices come from the game seed, so games
+     * without it would repeat. (A search whose line neither continues nor takes back the previous
+     * one is also given a new seed.)
+     */
     public synchronized void newGame() { nativeNewGame(handle()); }
+
+    /** The game's base seed: with the start position it decides a level's choices. Log it to replay a game. */
+    public synchronized long getGameSeed() { return nativeGameSeed(handle()); }
+
+    /** Sets the game's base seed, to replay a game; the next search uses it whatever line it gets. */
+    public synchronized void setGameSeed(long seed) { nativeSetGameSeed(handle(), seed); }
 
     /**
      * Starts a search on a worker thread. The FEN and the moves are checked before this returns.
@@ -306,6 +320,10 @@ public final class RivalEngine implements AutoCloseable {
     private static native void nativeClearStrengthLimit(long handle);
 
     private static native void nativeNewGame(long handle);
+
+    private static native long nativeGameSeed(long handle);
+
+    private static native void nativeSetGameSeed(long handle, long seed);
 
     private static native void nativeSetOpeningBook(long handle, long bookHandle);
 

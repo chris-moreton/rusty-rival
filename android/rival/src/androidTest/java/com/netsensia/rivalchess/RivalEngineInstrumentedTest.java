@@ -402,6 +402,18 @@ public class RivalEngineInstrumentedTest {
     }
 
     @Test
+    public void theGameSeedCanBeReadAndSetForAReplay() throws Exception {
+        engine.setStrengthElo(800);
+        engine.setGameSeed(99);
+        assertEquals(99L, engine.getGameSeed());
+        String first = engine.startSearch(START, moves("e2e4"), false, 25).await().getMove();
+        engine.newGame();
+        assertTrue(engine.getGameSeed() != 99L);
+        engine.setGameSeed(99);
+        assertEquals(first, engine.startSearch(START, moves("e2e4"), false, 25).await().getMove());
+    }
+
+    @Test
     public void reportsItsVersion() {
         assertNotNull(RivalEngine.engineVersion());
         assertTrue(RivalEngine.engineVersion().matches("\\d+\\.\\d+\\.\\d+.*"));

@@ -324,6 +324,21 @@ pub extern "C" fn rr_engine_new_game(engine_handle: *const EngineHandle, error: 
     })
 }
 
+/// The game's base seed (with the start position it decides a level's choices).
+#[no_mangle]
+pub extern "C" fn rr_engine_game_seed(engine_handle: *const EngineHandle) -> u64 {
+    call(ptr::null_mut(), 0, || Ok(engine(engine_handle)?.engine.game_seed()))
+}
+
+/// Sets the game's base seed, to replay a game.
+#[no_mangle]
+pub extern "C" fn rr_engine_set_game_seed(engine_handle: *const EngineHandle, seed: u64, error: *mut RrError) -> bool {
+    call(error, false, || {
+        engine(engine_handle)?.engine.set_game_seed(seed)?;
+        Ok(true)
+    })
+}
+
 /// Sets the opening book (null removes it). The engine keeps its own
 /// reference: the caller may free `book` afterwards.
 #[no_mangle]

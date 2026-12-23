@@ -51,8 +51,11 @@ so already-compiled code does not link). What it can see change:
 - **Error messages:** descriptive (`Illegal move at ply 5: a1a8`). The exception types match, but where Java
   says `Failed requirement.` the messages differ.
 - **Book lifetime:** `PolyglotBook.close()` frees a book; engines already using it keep their own reference.
-- **iOS differs:** the Swift API chooses the hash size (`RivalEngine(hashMB:)`) and frees an engine when it is
-  released. Here the hash is fixed at the Java facade's 8 MiB, and `close()` frees an engine.
+- **Hash:** 16 MiB, the Hash the strength levels are calibrated at (the Java engine used 8 MiB), so a little
+  more memory per engine.
+- **Game seed:** call `newGame()` for each game, since a level's seeded choices come from the game seed.
+  `getGameSeed()` / `setGameSeed(long)` are new, for replaying a game.
+- **iOS differs:** the Swift API frees an engine when it is released; here `close()` frees it.
 - **Strength levels:** NET-2200's calibration of the same 400 to 2800 scale. A level is bound by its node
   budget, not the move time, as in the Java engine.
 
