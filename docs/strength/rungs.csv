@@ -1,0 +1,21 @@
+# NET-2200 phase A rungs: raw controls for UCI option Rival_LimitParams (nodes,temperature_cp,candidates).
+# Rungs 1-10 are noisy (error model), 11-18 pure (best move at an exact node budget, one doubling apart). Labels are fitted from games.
+rung,nodes,temperature_cp,candidates
+1,300,300,16
+2,300,220,12
+3,400,160,10
+4,500,120,8
+5,700,90,7
+6,1000,65,6
+7,1500,45,5
+8,2000,30,4
+9,3000,18,3
+10,4000,10,2
+11,1000,0,1
+12,2000,0,1
+13,4000,0,1
+14,8000,0,1
+15,16000,0,1
+16,32000,0,1
+17,64000,0,1
+18,128000,0,1

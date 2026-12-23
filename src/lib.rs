@@ -35,6 +35,8 @@ pub mod quiesce;
 pub mod rating;
 pub mod search;
 pub mod see;
+pub mod strength;
+pub mod strength_golden;
 #[cfg(feature = "tablebase")]
 pub mod tablebase;
 #[cfg(not(feature = "tablebase"))]
