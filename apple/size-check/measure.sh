@@ -7,8 +7,9 @@
 # apple/build-xcframework.sh (or with target/aarch64-apple-ios built).
 #
 # The App Store's own "thinned" size needs an archived .ipa and App Store
-# Connect; the compressed size below (zip deflate, as an .ipa is) estimates the
-# download, and the stripped binary size what the app takes on the device.
+# Connect. The compressed size below (zip deflate) is only a lower bound for the
+# download: the App Store encrypts the executable, which then hardly compresses.
+# The stripped binary size is what the app takes on the device.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -45,7 +46,12 @@ wz=$(size "$out/with.zip"); woz=$(size "$out/without.zip")
     echo "| | Without engine | With engine | Engine adds |"
     echo "|---|---|---|---|"
     echo "| App binary on the device | $(mb "$wo") | $(mb "$w") | $(mb $((w - wo))) |"
-    echo "| Compressed (download estimate) | $(mb "$woz") | $(mb "$wz") | $(mb $((wz - woz))) |"
+    echo "| Compressed (lower bound of the download) | $(mb "$woz") | $(mb "$wz") | $(mb $((wz - woz))) |"
+    echo
+    echo "The App Store encrypts the executable, and an encrypted executable hardly compresses: most of the"
+    echo "engine is constant data (move tables, network), so the real download increase can be up to the binary"
+    echo "figure. The compressed figure is only a lower bound; the real one comes from App Store Connect /"
+    echo "TestFlight at the device step."
     echo
     echo "Static library before linking: $(mb "$(size "$lib/librusty_rival_ffi.a")") (unlinked object code; not what ships)."
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
