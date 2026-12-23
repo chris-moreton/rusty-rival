@@ -491,13 +491,15 @@ impl RivalEngine {
             .collect();
         let book_move = inner.book_move(&line, &legal, chess960);
 
-        // Call new_game() for each game. As a safety net, a line that neither
-        // continues nor takes back the previous search's line is a new game:
-        // it gets a fresh base seed, so games without new_game() do not all
-        // repeat the same choices.
+        // Call new_game() for each game. As a safety net, a search that is
+        // plainly another game gets a fresh base seed, so games without
+        // new_game() do not all repeat the same choices. The same game is the
+        // same start FEN and either line empty or the same first move: so
+        // takebacks, including a different move after one and a takeback of
+        // the first move, keep the seed (rival_app_reviewer, #148).
         let this_line: Vec<String> = moves.iter().map(|m| m.to_string()).collect();
         if let Some((last_fen, last_moves)) = &inner.last_line {
-            let same_game = *last_fen == line.start_fen && (last_moves.starts_with(&this_line) || this_line.starts_with(last_moves));
+            let same_game = *last_fen == line.start_fen && (last_moves.is_empty() || this_line.is_empty() || last_moves[0] == this_line[0]);
             if !same_game && inner.seed_in_use {
                 inner.game_seed = inner.random.next_u64();
             }
@@ -808,13 +810,21 @@ mod tests {
         e.set_game_seed(7).unwrap();
         assert_eq!(e.game_seed(), 7);
         let run = |moves: &[&str]| e.start_search(START_FEN, moves, false, 25).unwrap().wait().unwrap();
-        // One game: continuing, and taking back, keep the seed.
+        // One game: continuing, taking back, a different move after a
+        // takeback, a two-ply takeback and a takeback of the first move all
+        // keep the seed.
         run(&["e2e4"]);
         run(&["e2e4", "e7e5", "g1f3"]);
         run(&["e2e4", "e7e5"]);
-        assert_eq!(e.game_seed(), 7);
-        // A line that is not this game's: a new game without new_game().
+        run(&["e2e4", "e7e5", "b1c3"]);
+        run(&["e2e4", "e7e5", "b1c3", "b8c6", "f1c4"]);
+        run(&["e2e4", "e7e5", "b1c3"]);
+        run(&[]);
         run(&["d2d4"]);
+        assert_eq!(e.game_seed(), 7);
+        // A different first move after a game in progress: a new game.
+        run(&["d2d4", "d7d5"]);
+        run(&["c2c4", "e7e5"]);
         assert_ne!(e.game_seed(), 7);
         // new_game draws afresh; set_game_seed replays, whatever the next line.
         e.new_game().unwrap();

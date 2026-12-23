@@ -240,8 +240,9 @@ public final class RivalEngine: @unchecked Sendable {
 
     /// Forgets the last game and draws a new game seed; keeps the level and
     /// the book settings. Call it for each game: a level's seeded choices come
-    /// from the game seed. (A search whose line neither continues nor takes
-    /// back the previous one also gets a new seed.)
+    /// from the game seed. (As a safety net, a search with a different start
+    /// FEN, or a different first move from the previous search's, also gets a
+    /// new seed; takebacks keep it.)
     public func newGame() throws {
         try checked { rr_engine_new_game(handle, $0) }
     }

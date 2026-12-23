@@ -187,15 +187,20 @@ public final class RivalEngine implements AutoCloseable {
     /**
      * Clears game-specific search memory and draws a new game seed; keeps the level and the book
      * settings. Call it for each game: a level's seeded choices come from the game seed, so games
-     * without it would repeat. (A search whose line neither continues nor takes back the previous
-     * one is also given a new seed.)
+     * without it would repeat. (As a safety net, a search with a different start FEN, or a different
+     * first move from the previous search's, is also given a new seed; takebacks keep it.)
      */
     public synchronized void newGame() { nativeNewGame(handle()); }
 
-    /** The game's base seed: with the start position it decides a level's choices. Log it to replay a game. */
+    /**
+     * The game's base seed: with the start position it decides a level's choices. Log it to replay a game.
+     * The seed is 64 bits, unsigned in the engine; a Java {@code long} holds the same bits, so it may
+     * read as negative. Pass it back to {@link #setGameSeed(long)} unchanged (store it as a long, or
+     * with {@link Long#toUnsignedString(long)} / {@link Long#parseUnsignedLong(String)}).
+     */
     public synchronized long getGameSeed() { return nativeGameSeed(handle()); }
 
-    /** Sets the game's base seed, to replay a game; the next search uses it whatever line it gets. */
+    /** Sets the game's base seed (the same 64 bits {@link #getGameSeed()} returned), to replay a game. */
     public synchronized void setGameSeed(long seed) { nativeSetGameSeed(handle(), seed); }
 
     /**
