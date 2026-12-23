@@ -1150,7 +1150,12 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                 }
                 Right(None)
             }
-            "uci_showwdl" => Right(None),
+            "uci_showwdl" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    search_state.show_wdl = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
             // Notation only: castling is printed and read as king-takes-rook.
             // Legality never depends on it - a Chess960 FEN castles correctly
             // either way - and a castle whose king moves under two squares is
