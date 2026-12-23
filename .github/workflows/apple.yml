@@ -9,6 +9,7 @@ jobs:
   apple:
     name: XCFramework, Swift tests (macOS and iOS simulator)
     runs-on: macos-latest
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
