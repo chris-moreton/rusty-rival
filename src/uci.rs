@@ -892,6 +892,9 @@ fn cmd_go(
                             Some(WorkerResult::Main(Box::new(ss)))
                         }
                         Err(_) => {
+                            // A panicked search answers at once, even in a
+                            // clockless ponder that would otherwise hold its
+                            // bestmove: never losing the move comes first.
                             println!("bestmove {}", thread_fallback);
                             // Panicked: contribute nothing rather than risk
                             // handing back half-updated tables.

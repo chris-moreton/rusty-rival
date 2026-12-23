@@ -6,6 +6,12 @@
 //! game. These tests pin the agreed behaviour (claude_rival_coder): reject
 //! only fields that cannot be castling rights at all, report the error and
 //! stay alive with the previous position; accept everything Lichess sends.
+//!
+//! Also deliberate: a field naming two rooks on the same side of one king
+//! (`rrk5/... b Gqb`, `4rkrr/... b hg`) is accepted and the later letter's
+//! rook is used. python-chess keeps the other and the Java engine rejects the
+//! field; nobody sends this, no illegal move results, and rejecting it would
+//! risk losing a live game on a FEN (review of #139).
 #![cfg(feature = "uci")]
 
 use either::{Left, Right};
