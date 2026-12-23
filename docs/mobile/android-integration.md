@@ -69,8 +69,9 @@ What can behave differently:
 - **Strength levels (Elo 400 to 2800):** the same 400 to 2800 range. A level is a node budget plus a seeded
   error model, not a time. The table is this engine's own calibration, final for this release: 200 points apart means the stronger level scores about 76% against the weaker,
   measured in this engine's own games. The labels are tied to Stockfish 18's limited-strength levels with
-  zero average difference over 1320 to 2500; low labels play a little stronger than Stockfish's same
-  number and high labels a little weaker (roughly, 1300 plays like Stockfish 1380 and 2500 like 2365), and
+  zero average difference over 1320 to 2500; low labels play stronger than Stockfish's same number
+  and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380 (80 points stronger) and
+  2500 like Stockfish 2365 (135 weaker), and
   below 1320 the scale rests on this engine's own games. The table and how it was fitted are in
   `docs/strength/README.md` in the repository.
 - **Hash:** 16 MiB per engine, the Hash the levels are calibrated at. The Java engine used 8 MiB.
