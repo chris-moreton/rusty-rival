@@ -84,8 +84,9 @@ mate or stalemate returns `.noLegalMove`.
 - **Workers.** Each search runs on its own worker thread, which ends with the search.
 - **Stopping.** `stop()` reaches only its own request. A stop before the result is published gives
   `.stopped` with no move.
-- **Releasing.** Releasing the last reference to an engine frees it and stops its search. A request does not
-  keep its engine alive.
+- **Releasing.** Releasing the last reference to an engine frees it and stops its search: a request still
+  running then completes with the best move found so far (`.move`), not `.stopped`; call `stop()` first if
+  you need `.stopped`. A request does not keep its engine alive.
 - **Errors.** Bad input throws one of:
   - `RivalError.invalidFEN`;
   - `.illegalMove`, for example `Illegal move at ply 5: a1a8`;
