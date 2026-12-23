@@ -30,12 +30,12 @@ is seen too.
 
 ```sh
 cargo deny --workspace check licenses
-cargo deny --manifest-path <mobile crate>/Cargo.toml --config deny-mobile.toml check licenses
+cargo deny --manifest-path mobile/Cargo.toml --config deny-mobile.toml check licenses
 ```
 
 The `Licences` workflow (`.github/workflows/licences.yml`) runs the first command on every push and pull
-request. The second gets a CI step once the mobile crate exists (NET-2198). Today it fails on the whole
-workspace, as it should, because `shakmaty` is in the tree.
+request, and the second on the mobile crate (`mobile/Cargo.toml`, NET-2198), which builds the engine
+with its default features off and so without `shakmaty`.
 
 Use a separate config, not `--exclude`: `cargo deny --exclude shakmaty` removes the crate from the
 graph being checked instead of failing when it is there.
@@ -50,7 +50,7 @@ a plain-text notice with the licence text of every third-party crate in a build:
 
 ```sh
 cargo install --locked cargo-about --features cli
-cargo about generate --manifest-path <mobile crate>/Cargo.toml about.hbs > THIRD-PARTY-NOTICES.txt
+cargo about generate --manifest-path mobile/Cargo.toml about.hbs > THIRD-PARTY-NOTICES.txt
 ```
 
 The engine's own crates are accepted under GPL-3.0-or-later and left out of the notice, which lists

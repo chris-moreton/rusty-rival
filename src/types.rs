@@ -539,6 +539,7 @@ impl WorkerBuffers {
         }
     }
 
+    #[cfg(feature = "uci")]
     fn copy_from_master(&mut self, master: &SearchState) {
         self.counter.copy_from_slice(&master.countermove_history[..]);
         self.followup.copy_from_slice(&master.followup_history[..]);
@@ -791,6 +792,9 @@ impl Clone for SearchState {
     }
 }
 
+// The UCI layer's multi-threaded search uses these; an embedding without it
+// searches on one thread in the state itself.
+#[cfg(feature = "uci")]
 impl SearchState {
     pub(crate) fn limit_worker_buffers(&mut self, n: usize) {
         self.worker_buffer_limit = n;
@@ -804,7 +808,9 @@ impl SearchState {
         }
         self.clone_using(buffers)
     }
+}
 
+impl SearchState {
     fn clone_using(&self, storage: Option<WorkerBuffers>) -> Self {
         let storage = storage.unwrap_or_else(|| WorkerBuffers {
             counter: self.countermove_history.clone(),
@@ -998,6 +1004,18 @@ impl Default for NodeScratch {
 }
 
 pub fn default_search_state() -> SearchState {
+    search_state_with_hash_table(SharedHashTable::new())
+}
+
+/// A fresh search state whose transposition table is `mb` megabytes (rounded
+/// down to a power-of-two entry count, as `setoption name Hash` does). An
+/// embedding app uses this rather than `default_search_state` followed by a
+/// resize, which would first allocate and fill the 128 MB default.
+pub fn search_state_with_hash_mb(mb: usize) -> SearchState {
+    search_state_with_hash_table(SharedHashTable::new_with_mb(mb))
+}
+
+fn search_state_with_hash_table(hash_table: SharedHashTable) -> SearchState {
     SearchState {
         worker_buffers: Vec::new(),
         worker_buffer_limit: 0,
@@ -1008,7 +1026,7 @@ pub fn default_search_state() -> SearchState {
         end_time: Instant::now(),
         iterative_depth: 0,
         last_completed_depth: 0,
-        hash_table: Arc::new(SharedHashTable::new()),
+        hash_table: Arc::new(hash_table),
         pawn_hash_table: Arc::new(PawnHashTable::new()),
         killer_moves: [[0, 0]; MAX_DEPTH as usize],
         mate_killer: [0; MAX_DEPTH as usize],
@@ -1090,7 +1108,7 @@ pub fn default_search_state() -> SearchState {
         ponder_applied: false,
         eval_noise: 0,
         use_nnue: true,
-        nnue_network: Some(Arc::new(nnue::NnueNetwork::embedded())),
+        nnue_network: Some(nnue::NnueNetwork::shared()),
         // Sized for the deepest possible chain: search ply + quiesce recursion
         nnue_accumulators: (0..(MAX_DEPTH as usize + MAX_QUIESCE_DEPTH as usize + 2))
             .map(|_| nnue::Accumulator::new())
@@ -1319,6 +1337,9 @@ impl Position {
 // are compile-time checks, not assumptions; `examples/layout_probe.rs` prints
 // the field offsets for comparison with a v1.0.78 build.
 const _: () = assert!(std::mem::size_of::<Pieces>() == 56 && std::mem::align_of::<Pieces>() == 8);
+// 64-bit targets only: 32-bit ARM (armv7, the Android armeabi-v7a ABI) aligns
+// u128 to 8 bytes, so the struct is laid out differently there by design.
+#[cfg(target_pointer_width = "64")]
 const _: () = assert!(std::mem::size_of::<Position>() == 144 && std::mem::align_of::<Position>() == 16);
 
 impl PartialEq for Position {

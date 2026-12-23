@@ -10,8 +10,7 @@ use rusty_rival::make_move::make_move;
 use rusty_rival::move_constants::START_POS;
 use rusty_rival::moves::{generate_moves, is_check};
 use rusty_rival::types::Position;
-use rusty_rival::uci::is_legal_move;
-use rusty_rival::utils::hydrate_move_from_algebraic_move;
+use rusty_rival::utils::{hydrate_move_from_algebraic_move, is_legal_move};
 
 fn play(fen: &str, moves: &[&str]) -> Position {
     let mut position = get_position(fen);

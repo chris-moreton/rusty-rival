@@ -34,6 +34,7 @@ exceptions = [
     # The engine's own crates.
     { crate = "rusty-rival", allow = ["GPL-3.0-or-later"] },
     { crate = "epd-runner", allow = ["GPL-3.0-or-later"] },
+    { crate = "rusty-rival-mobile", allow = ["GPL-3.0-or-later"] },
 ]
 
 [licenses.private]

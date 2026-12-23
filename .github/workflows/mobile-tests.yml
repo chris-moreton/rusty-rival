@@ -19,11 +19,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
         with:
           toolchain: 1.98.1
+      # Built as the mobile library builds the engine: default features off.
       - name: Player rating (NET-2202)
         env:
           RUST_MIN_STACK: "67108864"
-        run: cargo test --release --test rating
+        run: cargo test --release -p rusty-rival --no-default-features --test rating
       - name: Polyglot opening book (NET-2201)
         env:
           RUST_MIN_STACK: "67108864"
-        run: cargo test --release --test book
+        run: cargo test --release -p rusty-rival --no-default-features --test book
+      - name: Mobile crate (NET-2198)
+        env:
+          RUST_MIN_STACK: "67108864"
+        run: cargo test --release -p rusty-rival-mobile
