@@ -1,0 +1,27 @@
+# cargo-about configuration (NET-2207): generates the third-party licence
+# notice the Rival Chess apps must ship with the engine library.
+#
+#   cargo about generate --workspace about.hbs > THIRD-PARTY-NOTICES.txt
+#
+# (For the mobile library, point --manifest-path at its crate once NET-2198
+# has created it, so the notice lists exactly what the apps link.)
+#
+# Keep `accepted` in step with the `allow` list in deny.toml.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Only code that ends up in the shipped binary needs a notice.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+# Never list our own crates: they are not third-party.
+private = { ignore = true }
+ignore-transitive-dependencies = false

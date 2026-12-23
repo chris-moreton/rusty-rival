@@ -1,0 +1,22 @@
+Third-party software in the Rusty Rival chess engine
+====================================================
+
+The Rusty Rival engine includes the following third-party Rust crates.
+Their licences require the notices below to be reproduced.
+
+{{#each overview}}
+- {{name}} ({{count}} crate{{#if (gt count 1)}}s{{/if}}): {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+{{/each}}
+
+{{#each licenses}}
+------------------------------------------------------------------------
+{{name}} ({{id}})
+
+Used by:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}{{#if crate.repository}} <{{crate.repository}}>{{/if}}
+{{/each}}
+
+{{text}}
+
+{{/each}}
