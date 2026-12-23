@@ -17,3 +17,6 @@ include(":rival")
 // An app that uses the AAR with R8 shrinking and obfuscation on, to prove the
 // AAR's consumer rules keep what the native library calls (NET-2204).
 include(":minified-app")
+// The same minimal app with and without the AAR, to measure what the engine
+// adds to a release APK for each ABI (NET-2204).
+include(":size-check")

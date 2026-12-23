@@ -50,6 +50,8 @@ jobs:
           ls -l target/aarch64-apple-ios/release/librusty_rival_ffi.a
           echo "Required-reason API symbols referenced by the iOS library (privacy manifest):"
           nm -u target/aarch64-apple-ios/release/librusty_rival_ffi.a 2>/dev/null | grep -E '_(mach_absolute_time|stat|fstat|lstat|fstatat|statfs|fstatfs|getattrlist|fgetattrlist|getattrlistbulk|setattrlist|utimes|futimes|utimensat|futimens|clock_gettime|sysctl|sysctlbyname)$' | sort -u || true
+      - name: What the engine adds to a linked iOS app (apple/size-check)
+        run: apple/size-check/measure.sh
       - name: Zip the XCFramework
         run: cd apple && zip -qr RustyRivalFFI.xcframework.zip RustyRivalFFI.xcframework && ls -l RustyRivalFFI.xcframework.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

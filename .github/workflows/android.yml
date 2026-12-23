@@ -49,6 +49,10 @@ jobs:
           ./gradlew --no-daemon :rival:assembleRelease
           ls -l rival/build/outputs/aar/
           unzip -l rival/build/outputs/aar/rival-release.aar | grep -E '\.so|classes.jar'
+      - name: What the engine adds to a release APK, per ABI (android/size-check)
+        if: matrix.api-level == 34
+        working-directory: android
+        run: size-check/report.sh -PskipCargo
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rusty-rival-aar-api${{ matrix.api-level }}
