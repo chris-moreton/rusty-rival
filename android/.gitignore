@@ -1,0 +1,4 @@
+.gradle/
+build/
+local.properties
+rival/src/main/jniLibs/

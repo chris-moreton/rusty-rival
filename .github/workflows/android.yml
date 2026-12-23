@@ -1,0 +1,57 @@
+on: [push, pull_request]
+
+name: Android library
+
+# NET-2204: the Rusty Rival AAR. Builds the JNI library for every Android ABI,
+# runs the Java API on a desktop JVM (the Java engine's worked example, unchanged),
+# then the instrumented tests on an Android emulator.
+jobs:
+  android:
+    name: AAR build, JVM example and emulator tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned to reviewed commits: actions/checkout v4.2.2, dtolnay/rust-toolchain
+      # (as in build.yml), actions/setup-java v6.3.0 and
+      # ReactiveCircus/android-emulator-runner v2.38.0 and actions/upload-artifact v4.6.2.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Tools (cargo-ndk, NDK r28c)
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+      - name: Java API on a desktop JVM (RivalAppExample, unchanged from the Java engine)
+        run: android/check-host.sh
+      - name: Build the AAR (arm64-v8a, armeabi-v7a, x86_64)
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon :rival:assembleRelease
+          ls -l rival/build/outputs/aar/
+          unzip -l rival/build/outputs/aar/rival-release.aar | grep -E '\.so|classes.jar'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rusty-rival-aar
+          path: android/rival/build/outputs/aar/rival-release.aar
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Instrumented tests on an emulator (API 34, x86_64)
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          working-directory: android
+          script: ./gradlew --no-daemon :rival:connectedDebugAndroidTest -PrivalAbis=x86_64

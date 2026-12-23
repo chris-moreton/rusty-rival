@@ -1,0 +1,46 @@
+# Rusty Rival for Android (NET-2204)
+
+An AAR with the Java API the Android app already uses. The classes, packages and methods match the Java
+engine's (rivalchess-uci v41.0.0):
+
+- `com.netsensia.rivalchess.api.RivalEngine`;
+- `com.netsensia.rivalchess.book.PolyglotBook`;
+- `com.netsensia.rivalchess.engine.rating.PlayerRating` and `GameResult`.
+
+Underneath, the Java classes call the Rust engine through JNI. The library is `librusty_rival_ffi.so`,
+built from the `ffi` crate for `arm64-v8a`, `armeabi-v7a` and `x86_64`.
+
+The bindings are hand-written over the MIT/Apache `jni` crate. UniFFI is MPL-2.0, which the NET-2207
+licence policy rules out. So the AAR needs no Kotlin stdlib and no JNA: it is plain Java, plus the native
+library.
+
+## Building
+
+Needs the Android SDK and NDK r28c, `cargo-ndk`, the Android Rust targets and JDK 17.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --locked
+cd android
+./gradlew :rival:assembleRelease                  # rival/build/outputs/aar/rival-release.aar
+./gradlew :rival:connectedDebugAndroidTest -PrivalAbis=x86_64   # on a running emulator or device
+./check-host.sh                                   # the Java API on a desktop JVM, no emulator
+```
+
+`check-host.sh` runs `examples/RivalAppExample.java`, the Java engine's worked example, unchanged.
+
+## Differences from the Java engine
+
+- **`close()`:** frees the native engine at once and stops a running search. A collected engine is freed
+  too.
+- **Callback overload:** `startSearch(..., SearchCallback)` delivers the result on the worker thread.
+  Exceptions thrown by the callback are caught.
+- **Castling spellings:** both spellings are accepted in both modes. See `mobile/README.md`.
+- **Strength levels:** these come from NET-2200. Until it lands, `setStrengthElo` decides book use and
+  searches play at full strength.
+
+## Size
+
+The AAR is about 3.6 MB. Each ABI's library is about 6 MB before compression. Most of that is the engine's
+precomputed move tables, about 4 MB, and the 0.8 MB network. An app ships one ABI per device: Google Play
+splits by ABI, and so does an App Bundle. The R8 keep rules are in `rival/consumer-rules.pro`.
