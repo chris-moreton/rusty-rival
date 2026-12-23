@@ -1,0 +1,14 @@
+e400ve600 rc 0 seconds 11 {"engine": "e600", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 278, "d": 35, "l": 87, "score": 0.73875, "ci95": [0.695, 0.77875], "terminations": {"normal": 400}}
+e600ve800 rc 0 seconds 11 {"engine": "e800", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 282, "d": 34, "l": 84, "score": 0.7475, "ci95": [0.70875, 0.78375], "terminations": {"normal": 400}}
+e800ve1000 rc 0 seconds 11 {"engine": "e1000", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 291, "d": 33, "l": 76, "score": 0.76875, "ci95": [0.73125, 0.8025], "terminations": {"normal": 400}}
+e1000ve1200 rc 0 seconds 12 {"engine": "e1200", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 296, "d": 26, "l": 78, "score": 0.7725, "ci95": [0.735, 0.81], "terminations": {"normal": 400}}
+e1200ve1400 rc 0 seconds 14 {"engine": "e1400", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 300, "d": 31, "l": 69, "score": 0.78875, "ci95": [0.75375, 0.825], "terminations": {"normal": 400}}
+e1400ve1600 rc 0 seconds 16 {"engine": "e1600", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 308, "d": 26, "l": 66, "score": 0.8025, "ci95": [0.765, 0.83875], "terminations": {"normal": 400}}
+e1600ve1800 rc 0 seconds 18 {"engine": "e1800", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 277, "d": 28, "l": 95, "score": 0.7275, "ci95": [0.68875, 0.76875], "terminations": {"normal": 400}}
+e1800ve2000 rc 0 seconds 19 {"engine": "e2000", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 277, "d": 43, "l": 80, "score": 0.74625, "ci95": [0.7075, 0.785], "terminations": {"normal": 400}}
+e2000ve2200 rc 0 seconds 13 {"engine": "e2200", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 286, "d": 37, "l": 77, "score": 0.76125, "ci95": [0.72125, 0.80125], "terminations": {"normal": 400}}
+e2200ve2400 rc 0 seconds 11 {"engine": "e2400", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 283, "d": 51, "l": 66, "score": 0.77125, "ci95": [0.73375, 0.8075], "terminations": {"normal": 400}}
+e2400ve2600 rc 0 seconds 14 {"engine": "e2600", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 284, "d": 64, "l": 52, "score": 0.79, "ci95": [0.75625, 0.8225], "terminations": {"normal": 400}}
+e2600ve2800 rc 0 seconds 20 {"engine": "e2800", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 257, "d": 64, "l": 79, "score": 0.7225, "ci95": [0.685, 0.7575], "terminations": {"normal": 399, "adjudication": 1}}
+e1900ve2100 rc 0 seconds 14 {"engine": "e2100", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 288, "d": 41, "l": 71, "score": 0.77125, "ci95": [0.73375, 0.81], "terminations": {"normal": 400}}
+e1950ve2150 rc 0 seconds 15 {"engine": "e2150", "games": 400, "pairs": 200, "incomplete_pairs": 0, "w": 284, "d": 40, "l": 76, "score": 0.76, "ci95": [0.71875, 0.80125], "terminations": {"normal": 400}}

@@ -1,0 +1,20 @@
+== e400-phaseC2.csv: 400 games, 22580 moves, 19462 kept (excluded: 3022 with |eval| > 1000, 96 forced); 400-side score 0.261
+  rate>=100               47.60%  95% CI 45.68-49.34
+  rate>=300               14.04%  95% CI 13.15-14.95
+  rate>=500                6.93%  95% CI 6.29-7.59
+  rate>=900                4.42%  95% CI 3.87-4.96
+  rate>=300 moves 1-20    13.30%  95% CI 12.26-14.30
+  rate>=300 moves 21+     14.52%  95% CI 13.26-15.90
+  losses >= 300 per game 6.83
+  histogram (kept moves): {'0-49': 6608, '50-99': 3591, '100-199': 4572, '200-299': 1959, '300-499': 1383, '500-899': 489, '900-+': 860}
+== e400-verify29.csv: 400 games, 23524 moves, 19252 kept (excluded: 4143 with |eval| > 1000, 129 forced); 400-side score 0.244
+  rate>=100               36.24%  95% CI 34.64-37.83
+  rate>=300               11.04%  95% CI 10.23-11.87
+  rate>=500                5.74%  95% CI 5.15-6.32
+  rate>=900                3.60%  95% CI 3.08-4.10
+  rate>=300 moves 1-20    10.82%  95% CI 9.78-11.87
+  rate>=300 moves 21+     11.11%  95% CI 10.06-12.14
+  losses >= 300 per game 5.31
+  histogram (kept moves): {'0-49': 8806, '50-99': 3469, '100-199': 3419, '200-299': 1433, '300-499': 1019, '500-899': 413, '900-+': 693}
+
+flag rule (>=300 rate): e400-phaseC2.csv 14.04% v e400-verify29.csv 11.04%, intervals do NOT overlap

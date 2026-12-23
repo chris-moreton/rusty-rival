@@ -4,8 +4,9 @@
 function, `strength::choose_move`, so a level plays the same through either. Design and match plan:
 NET-2200 and `~/.local/share/rival-handoffs/rust-mobile/net2200-design.md`.
 
-**The Elo table in `src/strength.rs` is fitted from 43,800 games** (phases A, A2, A3, A4 and B below). Phase C,
-a held-out check of every 200-point step, runs before any level is published.
+**The Elo table in `src/strength.rs` is fitted from 43,800 games** (phases A, A2, A3, A4 and B below) and
+passed phase C, a held-out check of every 200-point step (run 2, 5,600 games). **Any later change to a table
+value needs a new phase C run on new openings.**
 
 ## UCI
 
@@ -106,3 +107,49 @@ Evidence for A2, A3, A4 and B: `mac-phaseA2-1`, `mac-phaseA3-1`, `mac-phaseA4-1`
 - two more across the seam: 1900–2100 and 1950–2150.
 
 Pass: each edge scores **75.97% ± 5 percentage points** for the stronger side (point estimate). A failed step is retuned and re-run with its two neighbours on new openings.
+
+## Phase C results
+
+Both runs stay on file in [`phase-c/`](phase-c/) (one line per edge; the second-named, stronger level is scored). The pass band is 70.97–80.97%; with 200 pairs each edge's 95% interval is about ±4 points.
+
+**Run 1** (table at 0342312, openings contcorr-C01..C12 lines 1–200, evidence `mac-phaseC-1`, SHA256SUMS `0f774c06…`): 13 of 14 edges passed. **1400–1600 failed at 70.75%**, 0.2 points below the floor. That led to the phase A4 retune above.
+
+**Run 2** (final table at cbe9d74, the whole grid again on 3,000 unused lines, contcorr-C03..C12 lines 201–500, new base seeds, evidence `mac-phaseC-2`, SHA256SUMS `f01b8700…`): **all 14 edges pass.**
+
+| Edge | Score | 95% CI |
+|---|---:|---|
+| 400–600 | 73.88% | 69.50–77.88 |
+| 600–800 | 74.75% | 70.88–78.38 |
+| 800–1000 | 76.88% | 73.12–80.25 |
+| 1000–1200 | 77.25% | 73.50–81.00 |
+| 1200–1400 | 78.88% | 75.38–82.50 |
+| 1400–1600 | 80.25% | 76.50–83.88 |
+| 1600–1800 | 72.75% | 68.88–76.88 |
+| 1800–2000 | 74.62% | 70.75–78.50 |
+| 2000–2200 | 76.12% | 72.12–80.12 |
+| 2200–2400 | 77.12% | 73.38–80.75 |
+| 2400–2600 | 79.00% | 75.62–82.25 |
+| 2600–2800 | 72.25% | 68.50–75.75 |
+| 1900–2100 (seam) | 77.12% | 73.38–81.00 |
+| 1950–2150 (seam) | 76.00% | 71.88–80.12 |
+
+Three edges sit near an end of the band: 1400–1600 is 0.7 points below the top, and 1600–1800 and 2600–2800 are within 2 points of the floor. A single 200-pair edge can't tell those apart from 76% with confidence (each is about ±4 points).
+
+## Phase D: the beginner floor
+
+How often the 400 level loses material, counted on its own moves by Stockfish 18 at depth 12 ([`phase-d/phase_d.py`](phase-d/phase_d.py)). Moves are excluded when the position is already beyond ±1000 cp or has one legal move, and so are book moves. There is no pass mark: the figures are for Chris. They are compared with the Java engine's 400 level, measured the same way against an opponent about 200 points stronger.
+
+- **Stockfish:** the official Stockfish 18 release, `stockfish-ubuntu-x86-64-avx2` (binary SHA-256 `6b087694…b9f9`). Threads 1, Hash 64, MultiPV 1, depth 12, `ucinewgame` per position. Both engines' games were analysed with the same binary and settings.
+- **Rusty Rival 400 (shipped table):** e400 of phase C run 2's 400–600 edge, 400 games, PGN SHA-256 `d43c2a1d…`. Summary: [`phase-d/summary-phaseC2.txt`](phase-d/summary-phaseC2.txt). The per-move CSVs behind the summaries (Rusty runs 1 and 2, and Java) are not in the repository: they are in `~/.local/share/rival-handoffs/rust-mobile/net2200-phase-d/` on omarchy, and `phase_d.py analyse` regenerates them from the PGNs.
+- **Java 400:** UCI_Elo 400 against 600, 400 games (`java-400-verify29`), on the Java engine build from calibration report 29 (rivalchess-uci commit `b54c3e4`, the H64 weak-level grid). Its level table (`StrengthParameters.kt`) is unchanged in the v41.0.0 release, so these are the levels v41.0.0 shipped.
+
+| Moves losing | Rusty 400 | Java 400 |
+|---|---:|---:|
+| ≥ 100 cp | 47.6% (45.7–49.3) | 36.2% (34.6–37.8) |
+| ≥ 300 cp | 14.0% (13.2–15.0) | 11.0% (10.2–11.9) |
+| ≥ 500 cp | 6.9% (6.3–7.6) | 5.7% (5.2–6.3) |
+| ≥ 900 cp | 4.4% (3.9–5.0) | 3.6% (3.1–4.1) |
+| ≥ 300 cp per game | 6.8 | 5.3 |
+| 400 side's score | 26.1% | 24.4% |
+
+Rusty's 400 makes more mistakes than Java's, not fewer: it is not "too clean". Run 1's 400 (the first table, a few points stronger) gave the same rate at ≥ 300 cp, 14.0% ([`phase-d/summary-phaseC1.txt`](phase-d/summary-phaseC1.txt)).
