@@ -102,14 +102,14 @@ impl PolyglotBook {
     /// Builds a book from the bytes of a Polyglot `.bin` file. Rejects data
     /// that is empty, not a whole number of entries, or not sorted by key.
     pub fn from_bytes(data: &[u8]) -> Result<PolyglotBook, BookError> {
-        if data.is_empty() || data.len() % ENTRY_BYTES != 0 {
+        if data.is_empty() || !data.len().is_multiple_of(ENTRY_BYTES) {
             return Err(BookError::BadSize(data.len()));
         }
         let count = data.len() / ENTRY_BYTES;
         let mut keys = Vec::with_capacity(count);
         let mut moves = Vec::with_capacity(count);
         let mut weights = Vec::with_capacity(count);
-        for (i, entry) in data.chunks_exact(ENTRY_BYTES).enumerate() {
+        for (i, entry) in data.as_chunks::<ENTRY_BYTES>().0.iter().enumerate() {
             let key = u64::from_be_bytes(entry[0..8].try_into().unwrap());
             if keys.last().is_some_and(|&previous| key < previous) {
                 return Err(BookError::NotSorted(i));
@@ -152,7 +152,7 @@ impl PolyglotBook {
             })
             .collect();
         // A stable sort, like Java's sortWith, so equal weights keep file order.
-        found.sort_by(|a, b| b.weight.cmp(&a.weight));
+        found.sort_by_key(|e| std::cmp::Reverse(e.weight));
         found
     }
 

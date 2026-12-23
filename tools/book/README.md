@@ -1,13 +1,13 @@
 # Rival's opening book
 
-`src/main/resources/rival-book.bin` is a Polyglot book built by `rival_book.py` from the
+`books/rival-book.bin` is a Polyglot book built by `rival_book.py` from the
 [Lichess open database](https://database.lichess.org/), which Lichess releases under
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/): it can be redistributed and used
 commercially without permission or credit. The book is therefore free of third-party licence terms.
 
 ## How it was built
 
-`src/main/resources/rival-book.bin` was built on 23 Dec 2026 from the first 12 GB
+`books/rival-book.bin` was built on 23 Dec 2026 from the first 12 GB
 (bytes 0–11,999,999,999) of the Lichess rated standard games for November 2026,
 `https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst` (CC0).
 
@@ -31,7 +31,7 @@ pip install chess==2.0.0
 set -o pipefail
 curl -sSf -r 0-11999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst \
   | { zstdcat 2> zstd.err; true; } | python3 tools/book/rival_book.py collect counts.jsonl.gz \
-  && python3 tools/book/rival_book.py write counts.jsonl.gz src/main/resources/rival-book.bin
+  && python3 tools/book/rival_book.py write counts.jsonl.gz books/rival-book.bin
 ```
 
 `pipefail` stops the build if the download or `collect` fails, so a failed download never replaces the
@@ -53,3 +53,10 @@ What `write` keeps:
 
 Each move's weight is 2 × wins + draws for the side playing it, scaled into Polyglot's 16-bit range,
 so the engine prefers moves that are both popular and successful.
+
+## Origin
+
+The book, `rival_book.py` and this README were copied unchanged (apart from the file paths) from the Java
+engine, `chris-moreton/rivalchess-uci` master `aa86c31` (NET-2201). The book's SHA-256 is the same in
+both repositories. `src/book.rs` embeds it with `include_bytes!`, and `tests/book.rs` checks that every
+entry is a legal move reachable from the start.
