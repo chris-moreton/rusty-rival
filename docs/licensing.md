@@ -31,6 +31,7 @@ is seen too.
 ```sh
 cargo deny --workspace check licenses
 cargo deny --manifest-path mobile/Cargo.toml --config deny-mobile.toml check licenses
+cargo deny --manifest-path ffi/Cargo.toml --config deny-mobile.toml --all-features check licenses
 ```
 
 The `Licences` workflow (`.github/workflows/licences.yml`) runs the first command on every push and pull

@@ -1,0 +1,24 @@
+[package]
+name = "rusty-rival-ffi"
+# Not a second engine version: the bindings report rusty_rival::VERSION.
+version = "0.1.0"
+edition = "2021"
+description = "Rusty Rival for apps: the JNI library behind the Android AAR (NET-2204) and the C ABI behind the iOS framework (NET-2205)"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "rusty_rival_ffi"
+# cdylib: the Android .so (and a host library for JVM tests); staticlib: iOS.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+# The JNI entry points for the Java API in android/. Hand-written over the
+# permissively licensed `jni` crate: UniFFI is MPL-2.0, which the NET-2207
+# licence policy does not allow in the mobile library (decision, NET-2204).
+jni = ["dep:jni"]
+
+[dependencies]
+rusty-rival = { path = "..", default-features = false }
+rusty-rival-mobile = { path = "../mobile" }
+jni = { version = "0.21.1", optional = true, default-features = false }

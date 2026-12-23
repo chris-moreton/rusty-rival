@@ -28,3 +28,10 @@ jobs:
           manifest-path: mobile/Cargo.toml
           command: check licenses
           arguments: --config deny-mobile.toml
+      # The library the apps ship (NET-2204/2205): the mobile crate plus the
+      # hand-written JNI bindings, every feature on.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+        with:
+          manifest-path: ffi/Cargo.toml
+          command: check licenses
+          arguments: --config deny-mobile.toml --all-features
