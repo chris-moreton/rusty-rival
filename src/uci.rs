@@ -853,14 +853,21 @@ fn parse_searchmoves(line: &str, position: &Position) -> Option<Vec<Move>> {
             if keywords.contains(&token) {
                 break;
             }
-            // Parse move and add to list
+            // Only legal moves count: an illegal one would leave the root
+            // with nothing to search and the engine with no move to play.
+            if !is_legal_move(position, token) {
+                continue;
+            }
             let mv = hydrate_move_from_algebraic_move(position, token.to_string());
-            if mv != 0 {
+            if mv != 0 && !moves.contains(&mv) {
                 moves.push(mv);
             }
         }
 
         if moves.is_empty() {
+            // Nothing legal in the list: search every move rather than
+            // return no move from a position that has one.
+            println!("info string searchmoves: no legal move in the list, searching all moves");
             None
         } else {
             Some(moves)
@@ -891,6 +898,12 @@ fn format_bestmove(mv: u32, search_state: &SearchState) -> String {
     // Written in the calling thread's notation: the search thread sets it
     // before searching, the sync path inherits the UCI thread's setting
     let spell = uci_notation_move;
+    // The search returns move 0 only when the root has no legal move
+    // (checkmate or stalemate): UCI's answer is `bestmove (none)`, not the
+    // spelling of square 0 to square 0 (`h1h1`).
+    if mv == 0 {
+        return "bestmove (none)".to_string();
+    }
     let bestmove = spell(mv);
     // Use the PV belonging to the returned move, including a completed
     // fail-high selected when an aspiration retry was interrupted.
