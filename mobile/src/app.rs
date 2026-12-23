@@ -12,6 +12,7 @@
 //!   [`EngineError::InvalidFen`], [`EngineError::IllegalMove`] or
 //!   [`EngineError::InvalidArgument`] (Java: `IllegalArgumentException`).
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
@@ -487,28 +488,43 @@ impl RivalEngine {
                     published: false,
                     on_done,
                 };
-                let searched = if legal.is_empty() {
-                    Ok(SearchResult::without_move(Status::NoLegalMove))
-                } else if let Some(book_move) = book_move {
-                    Ok(SearchResult {
-                        status: Status::Move,
-                        uci_move: Some(book_move),
-                        is_book_move: true,
-                        ..SearchResult::without_move(Status::Move)
-                    })
-                } else {
-                    publisher
-                        .engine()
-                        .search_here(line.position, line.history, chess960, &limits, stop)
-                        .map(|outcome| to_result(outcome, &legal))
-                };
-                #[cfg(test)]
-                if PANIC_IN_NEXT_WORKER.swap(false, Ordering::SeqCst) {
-                    panic!("test: worker panic outside the search");
+                // Everything that could fail runs inside catch_unwind, and the
+                // result is published after it, so the app's callback never
+                // runs while a panic is unwinding (a panicking callback there
+                // would abort the process). The Publisher's drop stays as the
+                // last resort.
+                let body = catch_unwind(AssertUnwindSafe(|| {
+                    let searched = if legal.is_empty() {
+                        Ok(SearchResult::without_move(Status::NoLegalMove))
+                    } else if let Some(book_move) = book_move {
+                        Ok(SearchResult {
+                            status: Status::Move,
+                            uci_move: Some(book_move),
+                            is_book_move: true,
+                            ..SearchResult::without_move(Status::Move)
+                        })
+                    } else {
+                        publisher
+                            .engine()
+                            .search_here(line.position, line.history, chess960, &limits, stop)
+                            .map(|outcome| to_result(outcome, &legal))
+                    };
+                    #[cfg(test)]
+                    if PANIC_IN_NEXT_WORKER.swap(false, Ordering::SeqCst) {
+                        panic!("test: worker panic outside the search");
+                    }
+                    #[cfg(test)]
+                    thread::sleep(std::time::Duration::from_millis(DELAY_NEXT_WORKER_MS.swap(0, Ordering::SeqCst)));
+                    searched
+                }));
+                match body {
+                    Ok(searched) => publisher.publish(searched),
+                    Err(_) => {
+                        // Its tables may be half-written: do not hand this engine back.
+                        publisher.engine = None;
+                        publisher.publish(Err(EngineError::Internal("the search thread failed".to_string())));
+                    }
                 }
-                #[cfg(test)]
-                thread::sleep(std::time::Duration::from_millis(DELAY_NEXT_WORKER_MS.swap(0, Ordering::SeqCst)));
-                publisher.publish(searched);
             });
         match spawned {
             Ok(_) => {
