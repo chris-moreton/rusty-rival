@@ -44,6 +44,10 @@ cp rival/build/outputs/aar/rival-release.aar aar-consumer/libs/rival-mobile-andr
 minified-app/run-check.sh aar-consumer/build/outputs/apk/release/aar-consumer-release.apk
 ```
 
+Its negative control needs no emulator: `aar-consumer/negative-control.sh [path/to.aar]` checks the AAR
+passes the app's `checkReleaseAarMetadata` at compileSdk 34, then that a copy whose metadata says
+`minCompileSdk=36` is refused for that reason. CI runs it on the API 34 job.
+
 `check-host.sh` runs `examples/RivalAppExample.java`, the Java engine's worked example, unchanged.
 
 ## Differences from the Java engine
