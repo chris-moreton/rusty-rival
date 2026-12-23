@@ -21,7 +21,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir("../minified-app/src/main/java")
+            java.directories.add("../minified-app/src/main/java")
             manifest.srcFile("../minified-app/src/main/AndroidManifest.xml")
         }
     }

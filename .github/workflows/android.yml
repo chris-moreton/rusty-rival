@@ -49,6 +49,10 @@ jobs:
           ./gradlew --no-daemon :rival:assembleRelease
           ls -l rival/build/outputs/aar/
           unzip -l rival/build/outputs/aar/rival-release.aar | grep -E '\.so|classes.jar'
+      - name: Negative control for aar-consumer (the AAR passes the compileSdk 34 metadata check; the same AAR claiming minCompileSdk 36 must not)
+        if: matrix.api-level == 34
+        working-directory: android
+        run: aar-consumer/negative-control.sh rival/build/outputs/aar/rival-release.aar
       - name: What the engine adds to a release APK, per ABI (android/size-check)
         if: matrix.api-level == 34
         working-directory: android
