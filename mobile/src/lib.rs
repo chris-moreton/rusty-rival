@@ -26,12 +26,15 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rusty_rival::fen::{get_position, set_uci_notation, uci_notation_move};
-use rusty_rival::make_move::make_move;
-use rusty_rival::moves::{generate_moves, is_check};
+use rusty_rival::fen::{set_uci_notation, uci_notation_move};
 use rusty_rival::search::{iterative_deepening, sync_nodes};
-use rusty_rival::types::{search_state_with_hash_mb, Position, SearchState, StopReason, BLACK, WHITE};
-use rusty_rival::utils::{hydrate_move_from_algebraic_move, is_legal_move};
+use rusty_rival::types::{search_state_with_hash_mb, Position, SearchState, StopReason};
+
+mod app;
+mod position;
+
+pub use app::{PositionInfo, Request, RivalEngine, SearchResult, Status};
+pub use position::GameState;
 
 /// The engine's version (the `rusty-rival` package version).
 pub const ENGINE_VERSION: &str = rusty_rival::VERSION;
@@ -44,7 +47,7 @@ pub const DEFAULT_HASH_MB: usize = 8;
 pub const MAX_HASH_MB: usize = 1024;
 
 /// Stack for the search thread, as the UCI binary gives its search threads.
-const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 /// Deepest search the engine runs, as for UCI `go` without a depth.
 const MAX_SEARCH_DEPTH: u8 = 250;
@@ -61,6 +64,9 @@ pub enum EngineError {
     IllegalMove(String),
     /// A setting or limit is out of range.
     InvalidArgument(String),
+    /// The engine is searching: wait for the request to finish first (the
+    /// Java facade's `IllegalStateException`).
+    Busy(String),
     /// The engine failed inside (a panic, or no thread could be started).
     /// The engine is still usable.
     Internal(String),
@@ -72,6 +78,7 @@ impl std::fmt::Display for EngineError {
             EngineError::InvalidFen(m) => write!(f, "invalid FEN: {}", m),
             EngineError::IllegalMove(m) => write!(f, "illegal move: {}", m),
             EngineError::InvalidArgument(m) => write!(f, "invalid argument: {}", m),
+            EngineError::Busy(m) => write!(f, "engine busy: {}", m),
             EngineError::Internal(m) => write!(f, "internal engine error: {}", m),
         }
     }
@@ -216,9 +223,28 @@ impl Engine {
     /// itself is described by its FEN (Shredder-FEN or X-FEN castling rights).
     pub fn search(&mut self, fen: &str, moves: &[&str], chess960: bool, limits: &SearchLimits) -> Result<SearchOutcome, EngineError> {
         check_limits(limits)?;
-        let (position, history) = setup_position(fen, moves)?;
+        let line = position::load_line(fen, moves, chess960)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        *self.current_stop.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop.clone());
+        let limits = limits.clone();
+        let result = on_engine_thread(|| self.search_here(line.position, line.history, chess960, &limits, stop));
+        *self.current_stop.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        result?
+    }
 
-        if !has_legal_move(&position) {
+    /// The search on the calling thread, which must have the search stack
+    /// ([`SEARCH_STACK_BYTES`]): the app API's worker thread, or
+    /// `on_engine_thread`. A panic becomes `EngineError::Internal` and leaves
+    /// the engine with a clean state.
+    pub(crate) fn search_here(
+        &mut self,
+        position: Position,
+        history: Vec<u128>,
+        chess960: bool,
+        limits: &SearchLimits,
+        stop: Arc<AtomicBool>,
+    ) -> Result<SearchOutcome, EngineError> {
+        if position::legal_moves(&position).is_empty() {
             return Ok(SearchOutcome {
                 best_move: None,
                 score: 0,
@@ -228,23 +254,14 @@ impl Engine {
                 finish: Finish::NoLegalMove,
             });
         }
-
-        let stop = Arc::new(AtomicBool::new(false));
-        *self.current_stop.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop.clone());
-
         let state: &mut SearchState = &mut self.state;
-        let limits = limits.clone();
-        let result = on_engine_thread(move || run_search(state, position, history, chess960, &limits, stop));
-
-        *self.current_stop.lock().unwrap_or_else(|e| e.into_inner()) = None;
-
-        match result {
+        match catch_unwind(AssertUnwindSafe(|| run_search(state, position, history, chess960, limits, stop))) {
             Ok(outcome) => Ok(outcome),
-            Err(error) => {
+            Err(panic) => {
                 // The search stopped part-way through changing its tables:
                 // start again from a clean state rather than trust them.
-                self.new_game()?;
-                Err(error)
+                self.state = Box::new(fresh_state(self.config.hash_mb));
+                Err(EngineError::Internal(panic_message(panic.as_ref())))
             }
         }
     }
@@ -361,134 +378,5 @@ fn run_search(
         nodes,
         elapsed_ms,
         finish,
-    }
-}
-
-/// The position after `moves` from `fen`, and the position keys of the game so
-/// far (for repetition), as UCI `position fen ... moves ...` builds them.
-fn setup_position(fen: &str, moves: &[&str]) -> Result<(Position, Vec<u128>), EngineError> {
-    let fen = check_fen(fen)?;
-    let mut position =
-        catch_unwind(|| get_position(&fen)).map_err(|_| EngineError::InvalidFen(format!("cannot read the position: {}", fen)))?;
-    let opponent = if position.mover == WHITE { BLACK } else { WHITE };
-    if is_check(&position, opponent) {
-        return Err(EngineError::InvalidFen("the side not to move is in check".to_string()));
-    }
-
-    let mut history = vec![position.zobrist_lock];
-    for &m in moves {
-        if !is_legal_move(&position, m) {
-            return Err(EngineError::IllegalMove(m.to_string()));
-        }
-        let mv = hydrate_move_from_algebraic_move(&position, m.to_string());
-        let mut next = position;
-        make_move(&position, mv, &mut next);
-        history.push(next.zobrist_lock);
-        position = next;
-    }
-    Ok((position, history))
-}
-
-fn has_legal_move(position: &Position) -> bool {
-    generate_moves(position).into_iter().any(|m| {
-        let mut next = *position;
-        make_move(position, m, &mut next);
-        !is_check(&next, position.mover)
-    })
-}
-
-/// Checks the shape of a FEN, as the UCI `position` command does, and returns
-/// it with move counters added when it has none. The board must have exactly
-/// one king of each colour: the position reader indexes off the board
-/// otherwise (NET-369).
-fn check_fen(fen: &str) -> Result<String, EngineError> {
-    let fields: Vec<&str> = fen.split_whitespace().collect();
-    let invalid = |why: &str| Err(EngineError::InvalidFen(format!("{}: {}", why, fen)));
-    if fields.len() != 4 && fields.len() != 6 {
-        return invalid("needs 4 or 6 fields");
-    }
-
-    let ranks: Vec<&str> = fields[0].split('/').collect();
-    if ranks.len() != 8 {
-        return invalid("the board needs 8 ranks");
-    }
-    for rank in &ranks {
-        let mut squares = 0u32;
-        let mut last_was_digit = false;
-        for c in rank.chars() {
-            match c {
-                '1'..='8' if !last_was_digit => {
-                    squares += c.to_digit(10).unwrap_or(0);
-                    last_was_digit = true;
-                }
-                'p' | 'n' | 'b' | 'r' | 'q' | 'k' | 'P' | 'N' | 'B' | 'R' | 'Q' | 'K' => {
-                    squares += 1;
-                    last_was_digit = false;
-                }
-                _ => return invalid("bad character or digits in a row on the board"),
-            }
-        }
-        if squares != 8 {
-            return invalid("a rank does not have 8 squares");
-        }
-    }
-    if fields[0].matches('K').count() != 1 || fields[0].matches('k').count() != 1 {
-        return invalid("needs exactly one king of each colour");
-    }
-    if fields[1] != "w" && fields[1] != "b" {
-        return invalid("side to move must be w or b");
-    }
-    let castling = fields[2];
-    if castling != "-"
-        && (castling.is_empty()
-            || castling.len() > 4
-            || !castling.chars().all(|c| matches!(c, 'K' | 'Q' | 'k' | 'q' | 'A'..='H' | 'a'..='h')))
-    {
-        return invalid("bad castling rights");
-    }
-    let ep = fields[3].as_bytes();
-    if fields[3] != "-" && !(ep.len() == 2 && (b'a'..=b'h').contains(&ep[0]) && (ep[1] == b'3' || ep[1] == b'6')) {
-        return invalid("bad en passant square");
-    }
-    if fields.len() == 6 {
-        let halfmove = fields[4].parse::<u32>();
-        let fullmove = fields[5].parse::<u32>();
-        if halfmove.is_err() || !matches!(fullmove, Ok(n) if n >= 1) {
-            return invalid("bad move counters");
-        }
-        Ok(fields.join(" "))
-    } else {
-        Ok(format!("{} 0 1", fields.join(" ")))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn check_fen_accepts_and_completes() {
-        assert_eq!(check_fen("8/8/8/8/8/8/8/K6k w - -").unwrap(), "8/8/8/8/8/8/8/K6k w - - 0 1");
-        assert!(check_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").is_ok());
-        assert!(check_fen("bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9").is_ok());
-    }
-
-    #[test]
-    fn check_fen_rejects_malformed() {
-        for fen in [
-            "",
-            "8/8/8/8/8/8/8/8 w - - 0 1",
-            "8/8/8/8/8/8/8/K6k x - - 0 1",
-            "8/8/8/8/8/8/8/K7k w - - 0 1",
-            "8/8/8/8/8/8/8/K15k w - - 0 1",
-            "8/8/8/8/8/8/K6k w - - 0 1",
-            "8/8/8/8/8/8/8/K6k w - e4 0 1",
-            "8/8/8/8/8/8/8/K6k w - - 0",
-            "8/8/8/8/8/8/8/K6k w - - 0 0",
-            "8/8/8/8/8/8/8/KK5k w - - 0 1",
-            "8/8/8/8/8/8/8/K6k w XYZ - 0 1",
-        ] {
-            assert!(matches!(check_fen(fen), Err(EngineError::InvalidFen(_))), "{}", fen);
-        }
     }
 }

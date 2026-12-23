@@ -1,0 +1,458 @@
+//! The app API: the same behaviour as the Java engine's `RivalEngine` facade
+//! (rivalchess-uci `api/RivalEngine.kt`), which the Android app calls today.
+//!
+//! * One search at a time per engine. Every other call needs the engine idle
+//!   and fails with [`EngineError::Busy`] otherwise (Java: `IllegalStateException`).
+//! * [`RivalEngine::start_search`] checks the position and the line before it
+//!   returns, then searches on a worker thread of its own, which ends with
+//!   the request: no engine thread remains between searches.
+//! * A [`Request`] is stopped, polled or awaited; a stop reaches only its own
+//!   search, and a stopped request reports [`Status::Stopped`] with no move.
+//! * Bad input (FEN, move, Elo, move time) fails with
+//!   [`EngineError::InvalidFen`], [`EngineError::IllegalMove`] or
+//!   [`EngineError::InvalidArgument`] (Java: `IllegalArgumentException`).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+
+use rusty_rival::utils::format_uci_score;
+
+use crate::position::{self, GameState};
+use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, SEARCH_STACK_BYTES};
+
+/// Shortest move time the API accepts, in milliseconds (Java `MIN_SEARCH_MILLIS`).
+pub const MIN_MOVE_TIME_MS: u64 = 25;
+/// Longest move time the API accepts: one hour (Java `MAX_SEARCH_MILLIS`).
+pub const MAX_MOVE_TIME_MS: u64 = 60 * 60 * 1000;
+/// Lowest strength level, in Elo.
+pub const MIN_ELO: i32 = 400;
+/// Highest strength level, in Elo.
+pub const MAX_ELO: i32 = 2800;
+/// The standard start position.
+pub const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+/// Most of the move time is searched; this much is kept back to deliver the
+/// result: 50 ms, or half the move time when that is less (Java v41.0.0,
+/// which made 25 ms searches really search: about 13 ms of it).
+fn search_budget_ms(move_time_ms: u64) -> u64 {
+    move_time_ms - (move_time_ms / 2).min(50)
+}
+
+/// How a search request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// The engine chose a move.
+    Move,
+    /// The request was stopped before its result was published: no move.
+    Stopped,
+    /// The side to move has no legal move (checkmate or stalemate).
+    NoLegalMove,
+}
+
+/// The result of a search request (Java `RivalEngine.Result`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchResult {
+    /// How the request ended.
+    pub status: Status,
+    /// The move in lower-case UCI coordinates, for [`Status::Move`] only.
+    /// Chess960 castles are written king-takes-rook.
+    pub uci_move: Option<String>,
+    /// Nodes searched (0 for a book move or no search).
+    pub nodes: u64,
+    /// Deepest completed iteration (0 for a book move or no search).
+    pub depth: u32,
+    /// Search time in milliseconds (0 for a book move or no search).
+    pub elapsed_ms: u64,
+    /// The score as text, `cp 38`, `mate 2` or `mate -3`, from the engine's
+    /// side; `None` for a book move, or when no iteration completed.
+    pub score: Option<String>,
+    /// True when the move came from the opening book rather than a search.
+    pub is_book_move: bool,
+}
+
+impl SearchResult {
+    fn without_move(status: Status) -> SearchResult {
+        SearchResult {
+            status,
+            uci_move: None,
+            nodes: 0,
+            depth: 0,
+            elapsed_ms: 0,
+            score: None,
+            is_book_move: false,
+        }
+    }
+}
+
+/// A position after a line of moves (Java `RivalEngine.Position`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionInfo {
+    /// The current position as FEN, full-move number counted from the start FEN.
+    pub fen: String,
+    /// Every legal move in lower-case UCI coordinates (promotions as `a7a8q`,
+    /// `a7a8r`, `a7a8b`, `a7a8n`; a Chess960 castle as king-takes-rook).
+    pub legal_moves: Vec<String>,
+    /// Check, mate, stalemate or a claimable draw.
+    pub state: GameState,
+}
+
+/// What a finished request hands to whoever waits for it.
+type Outcome = Result<SearchResult, EngineError>;
+
+/// One search request (Java `RivalEngine.Request`).
+pub struct Request {
+    job: Arc<Job>,
+    shared: Arc<Shared>,
+}
+
+struct Job {
+    /// The search's stop flag, armed before the request is returned.
+    stop: Arc<AtomicBool>,
+    /// Set by `Request::stop` while this request is the engine's active one.
+    stopped: AtomicBool,
+    result: Mutex<Option<Outcome>>,
+    done: Condvar,
+}
+
+impl Request {
+    /// Ask this request's search to stop, without waiting for it. Its result
+    /// is then [`Status::Stopped`] with no move. Does nothing once the result
+    /// is published, and never touches a later request.
+    pub fn stop(&self) {
+        let inner = self.shared.lock();
+        if inner.active.as_ref().is_some_and(|active| Arc::ptr_eq(active, &self.job)) {
+            self.job.stopped.store(true, Ordering::SeqCst);
+            self.job.stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// True once the result is available.
+    pub fn is_done(&self) -> bool {
+        lock(&self.job.result).is_some()
+    }
+
+    /// Wait for the result. An internal failure of the search comes back as
+    /// [`EngineError::Internal`] (Java: `ExecutionException`).
+    pub fn wait(&self) -> Result<SearchResult, EngineError> {
+        let mut result = lock(&self.job.result);
+        while result.is_none() {
+            result = self.job.done.wait(result).unwrap_or_else(|e| e.into_inner());
+        }
+        result
+            .clone()
+            .unwrap_or_else(|| Err(EngineError::Internal("no result".to_string())))
+    }
+}
+
+/// A chess engine for an app (Java `RivalEngine`).
+pub struct RivalEngine {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    inner: Mutex<Inner>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        lock(&self.inner)
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Inner {
+    /// The engine, or `None` while a worker has it.
+    engine: Option<Engine>,
+    config: EngineConfig,
+    active: Option<Arc<Job>>,
+    /// The strength level in Elo, or `None` for full strength.
+    strength_elo: Option<i32>,
+    /// Drawn at `new_game`: the strength module's per-game seed (NET-2200).
+    game_seed: u64,
+    random: Random,
+}
+
+impl Inner {
+    fn require_idle(&self) -> Result<(), EngineError> {
+        if self.active.is_some() {
+            Err(EngineError::Busy("Wait for the previous request to finish first".to_string()))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn engine(&mut self) -> &mut Engine {
+        self.engine.as_mut().expect("engine is present while idle")
+    }
+}
+
+impl RivalEngine {
+    /// The standard start position.
+    pub const START_FEN: &'static str = START_FEN;
+
+    /// An engine with an 8 MiB hash, at full strength.
+    pub fn new() -> Result<RivalEngine, EngineError> {
+        RivalEngine::with_config(EngineConfig::default())
+    }
+
+    /// An engine with the given settings, at full strength.
+    pub fn with_config(config: EngineConfig) -> Result<RivalEngine, EngineError> {
+        let engine = Engine::new(config.clone())?;
+        let mut random = Random::from_entropy();
+        let game_seed = random.next_u64();
+        Ok(RivalEngine {
+            shared: Arc::new(Shared {
+                inner: Mutex::new(Inner {
+                    engine: Some(engine),
+                    config,
+                    active: None,
+                    strength_elo: None,
+                    game_seed,
+                    random,
+                }),
+            }),
+        })
+    }
+
+    /// Play at `elo` (400 to 2800) from the next search on. Stays set across
+    /// [`new_game`](Self::new_game).
+    ///
+    /// The calibrated levels are NET-2200's; until they land the level is
+    /// recorded and checked, and searches play at full strength.
+    pub fn set_strength_elo(&self, elo: i32) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        if !(MIN_ELO..=MAX_ELO).contains(&elo) {
+            return Err(EngineError::InvalidArgument(format!("Elo must be in {}..{}", MIN_ELO, MAX_ELO)));
+        }
+        inner.strength_elo = Some(elo);
+        Ok(())
+    }
+
+    /// Play at full strength from the next search on.
+    pub fn clear_strength_limit(&self) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        inner.strength_elo = None;
+        Ok(())
+    }
+
+    /// The strength level in Elo, or `None` at full strength.
+    pub fn strength_elo(&self) -> Option<i32> {
+        self.shared.lock().strength_elo
+    }
+
+    /// Forget the last game: cleared hash and search tables. Keeps the level.
+    pub fn new_game(&self) -> Result<(), EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        inner.engine().new_game()?;
+        inner.game_seed = inner.random.next_u64();
+        Ok(())
+    }
+
+    /// Start searching the position reached by `moves` from `initial_fen`,
+    /// for about `move_time_ms` (25 ms to one hour).
+    ///
+    /// The FEN and every move are checked before this returns; the search
+    /// itself runs on a worker thread. Earlier positions of the line count
+    /// for repetition, so pass the game's start FEN and every move rather than
+    /// only the current FEN. Both castling spellings are accepted (`e1g1`,
+    /// `e1h1`); `chess960` says which one results are written in.
+    pub fn start_search(&self, initial_fen: &str, moves: &[&str], chess960: bool, move_time_ms: u64) -> Result<Request, EngineError> {
+        self.start(initial_fen, moves, chess960, move_time_ms, None)
+    }
+
+    /// [`start_search`](Self::start_search), calling `on_done` with the
+    /// result on the worker thread once it is published (post it to the UI
+    /// thread from there). [`Request::wait`] works as well.
+    pub fn start_search_with_callback(
+        &self,
+        initial_fen: &str,
+        moves: &[&str],
+        chess960: bool,
+        move_time_ms: u64,
+        on_done: impl FnOnce(Result<SearchResult, EngineError>) + Send + 'static,
+    ) -> Result<Request, EngineError> {
+        self.start(initial_fen, moves, chess960, move_time_ms, Some(Box::new(on_done)))
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn start(
+        &self,
+        initial_fen: &str,
+        moves: &[&str],
+        chess960: bool,
+        move_time_ms: u64,
+        on_done: Option<Box<dyn FnOnce(Outcome) + Send>>,
+    ) -> Result<Request, EngineError> {
+        let mut inner = self.shared.lock();
+        inner.require_idle()?;
+        if !(MIN_MOVE_TIME_MS..=MAX_MOVE_TIME_MS).contains(&move_time_ms) {
+            return Err(EngineError::InvalidArgument(format!(
+                "Move time must be in {}..{} milliseconds",
+                MIN_MOVE_TIME_MS, MAX_MOVE_TIME_MS
+            )));
+        }
+        let line = position::load_line(initial_fen, moves, chess960)?;
+        let legal: Vec<String> = position::legal_moves(&line.position)
+            .iter()
+            .map(|&m| position::uci(&line.position, m, chess960))
+            .collect();
+
+        let job = Arc::new(Job {
+            stop: Arc::new(AtomicBool::new(false)),
+            stopped: AtomicBool::new(false),
+            result: Mutex::new(None),
+            done: Condvar::new(),
+        });
+        let mut engine = inner.engine.take().expect("engine is present while idle");
+        let limits = SearchLimits {
+            move_time_ms: Some(search_budget_ms(move_time_ms)),
+            ..SearchLimits::default()
+        };
+
+        let shared = self.shared.clone();
+        let worker_job = job.clone();
+        let spawned = thread::Builder::new()
+            .name("rival-search".to_string())
+            .stack_size(SEARCH_STACK_BYTES)
+            .spawn(move || {
+                let searched = if legal.is_empty() {
+                    Ok(SearchResult::without_move(Status::NoLegalMove))
+                } else {
+                    engine
+                        .search_here(line.position, line.history, chess960, &limits, worker_job.stop.clone())
+                        .map(|outcome| to_result(outcome, &legal))
+                };
+                let outcome = {
+                    // Publish under the engine lock, as Java does: a stop that got
+                    // in before this point turns the result into STOPPED.
+                    let mut inner = shared.lock();
+                    let outcome = if worker_job.stopped.load(Ordering::SeqCst) {
+                        Ok(SearchResult::without_move(Status::Stopped))
+                    } else {
+                        searched
+                    };
+                    inner.engine = Some(engine);
+                    inner.active = None;
+                    *lock(&worker_job.result) = Some(outcome.clone());
+                    outcome
+                };
+                worker_job.done.notify_all();
+                if let Some(on_done) = on_done {
+                    on_done(outcome);
+                }
+            });
+        match spawned {
+            Ok(_) => {
+                inner.active = Some(job.clone());
+                Ok(Request {
+                    job,
+                    shared: self.shared.clone(),
+                })
+            }
+            Err(e) => {
+                // The closure, and the engine in it, was dropped: make a new one.
+                let config = inner.config.clone();
+                inner.engine = Some(Engine::new(config)?);
+                Err(EngineError::Internal(format!("cannot start the search thread: {}", e)))
+            }
+        }
+    }
+
+    /// The position reached by `moves` from `initial_fen`: its FEN, legal
+    /// moves and state, under the same rules as a search.
+    pub fn inspect_position(&self, initial_fen: &str, moves: &[&str], chess960: bool) -> Result<PositionInfo, EngineError> {
+        let inner = self.shared.lock();
+        inner.require_idle()?;
+        drop(inner);
+        let line = position::load_line(initial_fen, moves, chess960)?;
+        let legal = position::legal_moves(&line.position);
+        Ok(PositionInfo {
+            fen: position::current_fen(&line),
+            legal_moves: legal.iter().map(|&m| position::uci(&line.position, m, chess960)).collect(),
+            state: position::game_state(&line, &legal),
+        })
+    }
+}
+
+impl Drop for RivalEngine {
+    /// Dropping the engine stops its search, if any; the worker finishes on
+    /// its own and frees the engine.
+    fn drop(&mut self) {
+        let inner = self.shared.lock();
+        if let Some(job) = &inner.active {
+            job.stop.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// The search outcome as the Java facade reports it. A best move the search
+/// could not name (a stop before the first move was tried) falls back to the
+/// first legal move, as Java plays `legal.first()`.
+fn to_result(outcome: crate::SearchOutcome, legal: &[String]) -> SearchResult {
+    if outcome.finish == Finish::NoLegalMove {
+        return SearchResult::without_move(Status::NoLegalMove);
+    }
+    let named = outcome.best_move.filter(|m| legal.contains(m));
+    let score = if named.is_some() && outcome.depth >= 1 {
+        Some(format_uci_score(outcome.score))
+    } else {
+        None
+    };
+    SearchResult {
+        status: Status::Move,
+        uci_move: Some(named.unwrap_or_else(|| legal[0].clone())),
+        nodes: outcome.nodes,
+        depth: u32::from(outcome.depth),
+        elapsed_ms: outcome.elapsed_ms,
+        score,
+        is_book_move: false,
+    }
+}
+
+/// A small seedable generator (xorshift64*) for the per-game seed and, with
+/// the book, the weighted book choice. Not for anything that needs to be
+/// unpredictable.
+struct Random(u64);
+
+impl Random {
+    fn from_entropy() -> Random {
+        use std::hash::{BuildHasher, Hasher};
+        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+        hasher.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        Random(hasher.finish() | 1)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_search_budget_keeps_a_margin_of_at_most_half() {
+        assert_eq!(search_budget_ms(25), 13);
+        assert_eq!(search_budget_ms(60), 30);
+        assert_eq!(search_budget_ms(100), 50);
+        assert_eq!(search_budget_ms(1000), 950);
+    }
+}
