@@ -198,7 +198,11 @@ impl StopHandle {
 /// a game; [`Engine::new_game`] clears it.
 pub struct Engine {
     config: EngineConfig,
-    state: Box<SearchState>,
+    /// The engine's search state. `None` only between dropping an old state
+    /// and building its replacement (`new_game`, panic recovery), so the two
+    /// never exist together: each holds a hash table of `hash_mb`. A search
+    /// that finds it `None` (the rebuild failed) builds it then.
+    state: Option<Box<SearchState>>,
     current_stop: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 
@@ -215,7 +219,7 @@ impl Engine {
         let state = on_engine_thread(move || Box::new(fresh_state(hash_mb)))?;
         Ok(Engine {
             config,
-            state,
+            state: Some(state),
             current_stop: Arc::new(Mutex::new(None)),
         })
     }
@@ -236,7 +240,10 @@ impl Engine {
     /// table and history tables, as a newly created engine has.
     pub fn new_game(&mut self) -> Result<(), EngineError> {
         let hash_mb = self.config.hash_mb;
-        self.state = on_engine_thread(move || Box::new(fresh_state(hash_mb)))?;
+        // Drop the old state first: building the new one while the old one
+        // still exists would hold two hash tables at once.
+        self.state = None;
+        self.state = Some(on_engine_thread(move || Box::new(fresh_state(hash_mb)))?);
         Ok(())
     }
 
@@ -280,13 +287,16 @@ impl Engine {
                 finish: Finish::NoLegalMove,
             });
         }
-        let state: &mut SearchState = &mut self.state;
+        let hash_mb = self.config.hash_mb;
+        let state: &mut SearchState = self.state.get_or_insert_with(|| Box::new(fresh_state(hash_mb)));
         match catch_unwind(AssertUnwindSafe(|| run_search(state, position, history, chess960, limits, stop))) {
             Ok(outcome) => Ok(outcome),
             Err(panic) => {
                 // The search stopped part-way through changing its tables:
-                // start again from a clean state rather than trust them.
-                *self.state = fresh_state(self.config.hash_mb);
+                // start again from a clean state rather than trust them
+                // (dropping the old one first, as new_game does).
+                self.state = None;
+                self.state = Some(Box::new(fresh_state(hash_mb)));
                 Err(EngineError::Internal(panic_message(panic.as_ref())))
             }
         }
