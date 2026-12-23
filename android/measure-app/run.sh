@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Installs the measure app's release build on the connected phone or emulator,
+# runs a measurement without a tap, and prints the results (also saved on the
+# device). Run from android/ after ./gradlew :measure-app:assembleRelease.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+adb="${ANDROID_HOME:?}/platform-tools/adb"
+pkg=com.netsensia.rivalchess.measure
+"$adb" install -r "$here/build/outputs/apk/release/measure-app-release.apk"
+"$adb" shell am start -S -n "$pkg/.MeasureActivity" --ez autorun true
+sleep 2
+pid="$("$adb" shell ps | tr -d '\r' | awk -v p="$pkg" '$NF == p { print $2; exit }')"
+for _ in $(seq 1 300); do
+    log="$("$adb" logcat -d -s RIVAL_MEASURE:* | grep -E "\( *$pid\)" | sed 's/^.*RIVAL_MEASURE[^:]*: //' || true)"
+    if grep -q "^saved " <<<"$log"; then
+        echo "$log"
+        exit 0
+    fi
+    if grep -q "^FAILED" <<<"$log"; then
+        echo "$log"
+        exit 1
+    fi
+    sleep 1
+done
+echo "measure-app: no result after 300 s" >&2
+exit 1
