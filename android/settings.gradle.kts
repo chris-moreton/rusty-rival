@@ -20,3 +20,6 @@ include(":minified-app")
 // The same minimal app with and without the AAR, to measure what the engine
 // adds to a release APK for each ABI (NET-2204).
 include(":size-check")
+// The real-device measurement app (NET-2204): one tap measures engine construction,
+// first search, nodes per second, memory and level move times.
+include(":measure-app")

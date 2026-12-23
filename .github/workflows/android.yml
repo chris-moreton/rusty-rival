@@ -78,3 +78,5 @@ jobs:
             ./gradlew --no-daemon :minified-app:assembleRelease -PrivalAbis=x86_64 -PskipCargo
             minified-app/run-check.sh
             minified-app/negative-control.sh
+            ./gradlew --no-daemon :measure-app:assembleRelease -PrivalAbis=x86_64 -PskipCargo
+            measure-app/run.sh
