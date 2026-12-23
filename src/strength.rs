@@ -51,8 +51,12 @@ pub const DEFAULT_ELO: i32 = 1600;
 /// No level searches fewer nodes than this (audit N1 of #134: below ~286 nodes
 /// depth 1 may not complete; the root scan then decides).
 pub const MIN_NODES: u64 = 300;
-/// A noisy level only considers moves this close to the best.
+/// By default a noisy level only considers moves this close to the best
+/// (every phase A rung). Weaker levels widen it ([`Level::margin_cp`]) so that
+/// they can, like a beginner, leave a piece hanging.
 pub const POOL_MARGIN_CP: Score = 300;
+/// The widest margin a level may use.
+pub const MAX_MARGIN_CP: u32 = 10_000;
 /// Deepest iteration a level's ranking loop tries (the budget ends it first).
 const MAX_RANK_DEPTH: u8 = 64;
 
@@ -67,6 +71,9 @@ pub struct Level {
     pub temperature_cp: u32,
     /// Most moves the error model chooses among; 1 plays the best move.
     pub candidates: u8,
+    /// How far below the best move, in centipawns, a candidate may score and
+    /// still be chosen ([`POOL_MARGIN_CP`] unless a weak level widens it).
+    pub margin_cp: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +87,10 @@ impl fmt::Display for StrengthError {
         match self {
             StrengthError::EloOutOfRange(elo) => write!(f, "Elo must be {MIN_ELO}..={MAX_ELO}, got {elo}"),
             StrengthError::InvalidControls => {
-                write!(f, "nodes must be {MIN_NODES}..=2000000, temperature 0..=1000 cp, candidates 1..=32")
+                write!(
+                    f,
+                    "nodes must be {MIN_NODES}..=2000000, temperature 0..=1000 cp, candidates 1..=32, margin {POOL_MARGIN_CP}..={MAX_MARGIN_CP} cp"
+                )
             }
         }
     }
@@ -95,14 +105,20 @@ struct Knot {
     nodes: u64,
     temperature_cp: u32,
     candidates: u8,
+    margin_cp: u32,
 }
 
 const fn knot(elo: i32, nodes: u64, temperature_cp: u32, candidates: u8) -> Knot {
+    knot_with_margin(elo, nodes, temperature_cp, candidates, POOL_MARGIN_CP as u32)
+}
+
+const fn knot_with_margin(elo: i32, nodes: u64, temperature_cp: u32, candidates: u8, margin_cp: u32) -> Knot {
     Knot {
         elo,
         nodes,
         temperature_cp,
         candidates,
+        margin_cp,
     }
 }
 
@@ -137,9 +153,20 @@ const PURE_KNOTS: [Knot; 8] = [
 ];
 
 impl Level {
-    /// Raw controls, for calibration (UCI `Rival_LimitParams`).
+    /// Raw controls with the default margin, for calibration (UCI
+    /// `Rival_LimitParams nodes,temperature,candidates`).
     pub fn raw(nodes: u64, temperature_cp: u32, candidates: u8) -> Result<Level, StrengthError> {
-        if !(MIN_NODES..=2_000_000).contains(&nodes) || temperature_cp > 1000 || !(1..=32).contains(&candidates) {
+        Level::raw_with_margin(nodes, temperature_cp, candidates, POOL_MARGIN_CP as u32)
+    }
+
+    /// Raw controls including the margin (UCI
+    /// `Rival_LimitParams nodes,temperature,candidates,margin`).
+    pub fn raw_with_margin(nodes: u64, temperature_cp: u32, candidates: u8, margin_cp: u32) -> Result<Level, StrengthError> {
+        if !(MIN_NODES..=2_000_000).contains(&nodes)
+            || temperature_cp > 1000
+            || !(1..=32).contains(&candidates)
+            || !(POOL_MARGIN_CP as u32..=MAX_MARGIN_CP).contains(&margin_cp)
+        {
             return Err(StrengthError::InvalidControls);
         }
         Ok(Level {
@@ -147,6 +174,7 @@ impl Level {
             nodes,
             temperature_cp,
             candidates,
+            margin_cp,
         })
     }
 
@@ -178,6 +206,7 @@ impl Level {
             nodes: k.nodes.max(MIN_NODES),
             temperature_cp: k.temperature_cp,
             candidates: k.candidates,
+            margin_cp: k.margin_cp,
         })
     }
 
@@ -187,7 +216,7 @@ impl Level {
     }
 }
 
-/// Between knots: log2 of the node budget and the two noise controls vary
+/// Between knots: log2 of the node budget and the three noise controls vary
 /// linearly; each is rounded once.
 fn interpolate(elo: i32, knots: &[Knot]) -> Knot {
     let upper = knots.iter().position(|k| k.elo >= elo).unwrap_or(knots.len() - 1);
@@ -200,11 +229,13 @@ fn interpolate(elo: i32, knots: &[Knot]) -> Knot {
     let nodes = lo.nodes as f64 * libm::pow(hi.nodes as f64 / lo.nodes as f64, t);
     let temperature = f64::from(lo.temperature_cp) + t * (f64::from(hi.temperature_cp) - f64::from(lo.temperature_cp));
     let candidates = f64::from(lo.candidates) + t * (f64::from(hi.candidates) - f64::from(lo.candidates));
-    knot(
+    let margin = f64::from(lo.margin_cp) + t * (f64::from(hi.margin_cp) - f64::from(lo.margin_cp));
+    knot_with_margin(
         elo,
         libm::round(nodes) as u64,
         libm::round(temperature) as u32,
         libm::round(candidates) as u8,
+        libm::round(margin) as u32,
     )
 }
 
@@ -312,7 +343,7 @@ fn root_scan(position: &Position, moves: &[Move], state: &mut SearchState) -> Ve
 }
 
 /// The error model: a seeded softmax over the best `candidates` within
-/// [`POOL_MARGIN_CP`] of the leader. Mates and pure levels take the best.
+/// the level's margin of the leader. Mates and pure levels take the best.
 fn choose_root(ranked: &[Ranked], level: &Level, game_seed: u64, key: u64) -> Ranked {
     let best = ranked[0];
     if level.is_pure() || best.score.abs() >= MATE_START {
@@ -321,7 +352,7 @@ fn choose_root(ranked: &[Ranked], level: &Level, game_seed: u64, key: u64) -> Ra
     let pool: Vec<Ranked> = ranked
         .iter()
         .take(usize::from(level.candidates))
-        .take_while(|r| best.score - r.score <= POOL_MARGIN_CP && r.score > -MATE_START)
+        .take_while(|r| i64::from(best.score) - i64::from(r.score) <= i64::from(level.margin_cp) && r.score > -MATE_START)
         .copied()
         .collect();
     let t = f64::from(level.temperature_cp);

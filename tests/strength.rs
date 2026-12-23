@@ -260,3 +260,37 @@ fn the_phase_b_levels_resolve_to_measured_rungs() {
         }
     }
 }
+
+#[test]
+fn the_margin_is_validated_and_defaults_to_300() {
+    assert_eq!(Level::raw(300, 220, 12).unwrap().margin_cp, 300);
+    assert!(Level::raw_with_margin(300, 1000, 32, 5000).is_ok());
+    assert_eq!(Level::raw_with_margin(300, 100, 5, 299), Err(StrengthError::InvalidControls));
+    assert_eq!(Level::raw_with_margin(300, 100, 5, 10_001), Err(StrengthError::InvalidControls));
+    for elo in MIN_ELO..=MAX_ELO {
+        assert_eq!(
+            Level::from_elo(elo, 0).unwrap().margin_cp,
+            300,
+            "the phase A table keeps the default margin"
+        );
+    }
+}
+
+#[test]
+fn a_wide_margin_lets_a_weak_level_leave_a_piece_hanging() {
+    // White can take a free queen. Within a 300 cp margin no other move
+    // qualifies, so every phase A rung takes it (tested above); the weakest
+    // phase A2 rung (margin 5,000) sometimes plays something else.
+    let queen = "4k3/8/8/3q4/8/8/P7/3RK3 w - - 0 1";
+    let take = mv(queen, "d1d5");
+    let a1 = Level::raw_with_margin(300, 300, 20, 500).unwrap();
+    let a5 = Level::raw_with_margin(300, 1000, 32, 5000).unwrap();
+    let a1_takes = (0..64u64).filter(|&s| play(queen, &a1, splitmix64(s)).mv == take).count();
+    let a5_takes = (0..64u64).filter(|&s| play(queen, &a5, splitmix64(s)).mv == take).count();
+    assert_eq!(a1_takes, 64, "a 500 cp margin still never gives away the queen");
+    assert!(
+        a5_takes < 48,
+        "the widest rung misses the free queen sometimes: took it {a5_takes}/64"
+    );
+    assert!(a5_takes > 0);
+}
