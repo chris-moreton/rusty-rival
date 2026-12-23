@@ -22,7 +22,8 @@ The engine's features (root `Cargo.toml`):
   root tablebase shortcut compiles away.
 
 This crate depends on the engine with `default-features = false`, so a mobile build has none of the above. Its
-whole dependency tree is `rusty-rival`, `arrayvec`, `num-format` and `itoa` (CI checks this).
+whole dependency tree is `rusty-rival`, `arrayvec`, `num-format`, `itoa` and `libm` (CI checks that no desktop-only or
+GPL third-party crate is in it).
 
 ## What an `Engine` guarantees
 
@@ -32,8 +33,12 @@ whole dependency tree is `rusty-rival`, `arrayvec`, `num-format` and `itoa` (CI 
 - A search runs on its own thread with a 16 MiB stack (app threads have far less) and one search thread.
   `StopHandle::stop` ends it from any thread; the outcome says whether it completed, was stopped, ran out of
   time or hit the node limit. A stop while idle never reaches a later search.
-- Nothing prints. A panic inside the engine comes back as `EngineError::Internal`, and the engine starts again
-  from a clean state.
+- Nothing is written to stdout. A panic inside the engine comes back as `EngineError::Internal`, and the engine
+  starts again from a clean state; the panic message still goes through the process's panic hook (stderr by
+  default) first.
+- A move time is the search's hard deadline, with no margin, and a node limit is checked every 1,000 nodes. A
+  search stopped before depth 1 completes reports depth 0 and a meaningless score. NET-2199's app API handles
+  all three as the Java facade does.
 - The Chess960 move notation (a thread-local in `fen.rs`) is set on the search thread for each search.
 
 ## Checks

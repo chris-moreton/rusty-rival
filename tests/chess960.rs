@@ -6,6 +6,9 @@
 //! this engine, so the suite is an independent check of move generation,
 //! legality, make and unmake together.
 
+// Drives the engine through the UCI layer: built with the `uci` feature only.
+#![cfg(feature = "uci")]
+
 use either::Right;
 use rusty_rival::bitboards::{A1_BIT, A8_BIT, B1_BIT, B8_BIT, F1_BIT, F8_BIT, G1_BIT, G8_BIT, H1_BIT, H8_BIT};
 use rusty_rival::evaluate::evaluate_position;

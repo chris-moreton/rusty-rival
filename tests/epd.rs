@@ -1,3 +1,6 @@
+// Drives the engine through the UCI layer: built with the `uci` feature only.
+#![cfg(feature = "uci")]
+
 use either::{Left, Right};
 use rusty_rival::types::{default_search_state, default_uci_state};
 use rusty_rival::uci::run_command_test;
