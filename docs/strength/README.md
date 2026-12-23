@@ -14,7 +14,7 @@ rungs in [`rungs.csv`](rungs.csv), and the fitted labels replace the table befor
 | `UCI_LimitStrength` | false | Play at a level. Off: full strength, unchanged. |
 | `UCI_Elo` | 1600 | The level, 400–2800. |
 | `Rival_LimitParams` | auto | Calibration: raw `nodes,temperature_cp,candidates` (300–2,000,000, 0–1,000, 1–32) instead of `UCI_Elo`; `auto` goes back to `UCI_Elo`. |
-| `Rival_LimitSeed` | 0 | The base seed (see below). |
+| `Rival_LimitSeed` | 0 | The base seed (see below); 0 draws one at random for each game. |
 
 With the limit on:
 
@@ -30,11 +30,16 @@ With the limit on:
 ## Seed rule
 
 - One **game seed** decides every random choice in a game.
-- UCI derives it at the **first limited search after `ucinewgame`**: `game_seed = SplitMix64(base_seed XOR 0x6A4ED0A122000003 XOR key(position))`. Here `base_seed` is `Rival_LimitSeed`, and `key` is the 64-bit Zobrist key of the first position searched (the two halves of the 128-bit lock XORed).
-- It is printed once: `info string strength game seed <game_seed> base <base_seed>`. So a game is reproducible from the base seed and its PGN: replay the moves up to the engine's first move.
+- UCI derives it at the **first limited search (or limited book move) after `ucinewgame`**: `game_seed = SplitMix64(base XOR 0x6A4ED0A122000003 XOR key(position))`, where `key` is the 64-bit Zobrist key of that position (the two halves of the 128-bit lock XORed).
+- `base` is `Rival_LimitSeed` when that is non-zero. **`Rival_LimitSeed` 0 (the default) draws a fresh base at random for every game**, in 1..2,147,483,647.
+- It is printed once per game: `info string strength game seed <game_seed> base <base>`. With a drawn base, a second line follows: `info string strength base seed drawn at random (Rival_LimitSeed 0); set Rival_LimitSeed to <base> to replay`. So every game is reproducible from the printed base and its PGN: replay the moves up to the engine's first move.
 - Within a game, the choice in a position is `SplitMix64(game_seed XOR 0x40FED0A122000002 XOR key(position))`, mapped to [0, 1) by its top 53 bits.
+- A limited level's book move, with OwnBook on and the level at least 1400, is drawn the same way with domain `0xB00CD0A122000004`.
 - Where the noisy and pure regimes meet, `Level::from_elo` picks one endpoint profile for the whole game from `SplitMix64(game_seed XOR 0x5EA4D0A122000001)`, using its top 6 bits as one of 64 slots.
 - The app draws the game seed itself at `new_game`.
+- A noisy level draws the same number again in a repeated position, so it tends to repeat its move there and can walk into a threefold repetition. That is part of a level's character.
+
+**For matches between levels**, give the two engines **different non-zero base seeds** and do not reuse an opening within a match, or change the base seed per chunk. The game seed depends only on the base seed and the first position searched. So two engines at the same level with the same base seed play a colour-reversed pair as mirror images (a level against itself then scores exactly 50%, whatever it does), and an engine meeting the same opening again with the same colours replays the same game.
 
 With the same position, Hash size and game history, a level makes the same choice on every platform: SplitMix64 and fdlibm's `exp` (`libm`) involve no platform maths. `tests/data/strength_golden.txt` holds the reference table, and the *Strength determinism* workflow checks it on x86_64, aarch64 and armv7. Replay does not survive a takeback or a restored game: the tables start empty, so moves can differ (strength does not).
 

@@ -462,6 +462,9 @@ pub struct UciState {
     pub limit_base_seed: u64,
     /// This game's seed, derived at its first limited search; cleared by `ucinewgame`.
     pub limit_game_seed: Option<u64>,
+    /// The base seed this game's seed came from: `Rival_LimitSeed`, or one
+    /// drawn at random when that is 0.
+    pub limit_game_base: Option<u64>,
     /// Limited moves this game decided by the root scan alone, and with a completed depth.
     pub limit_scan_moves: Arc<std::sync::atomic::AtomicU32>,
     pub limit_searched_moves: Arc<std::sync::atomic::AtomicU32>,
@@ -495,6 +498,7 @@ pub fn default_uci_state() -> UciState {
         limit_params: None,
         limit_base_seed: 0,
         limit_game_seed: None,
+        limit_game_base: None,
         limit_scan_moves: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         limit_searched_moves: Arc::new(std::sync::atomic::AtomicU32::new(0)),
     }
