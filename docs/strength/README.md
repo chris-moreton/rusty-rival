@@ -57,11 +57,11 @@ The public numbers **follow Rusty Rival's own games**, as the Java engine's did:
 
 - **Spacing.** A level 200 points higher scores about **76%** (75.97%) against the one below, in self-play. Labels are the fitted self-play ratings plus one offset, with no stretching. Phase C verifies every 200-point step with this rule.
 - **Offset.** The offset ties the labels to Stockfish 18's limited-strength levels with **zero mean difference over the anchored levels** (1320–2500, 0.1 s per move), as the Java scale's zero offset did. It uses the pooled phase B runs if they agree.
-- **Ends.** Self-play spreads levels further apart than Stockfish's scale does (about 200 self-play points per 160 Stockfish points over rungs 5–13), so the ends drift from Stockfish's numbers, which is accepted. **Low labels play stronger than Stockfish at the same number, and high labels weaker.** In the pooled phase B games, rung 5, labelled 1146, played like Stockfish 1244, and rung 13, labelled 2574, like Stockfish 2407: roughly, our 1300 plays like Stockfish ~1380 and our 2500 like Stockfish ~2360. Below 1320, where Stockfish has no levels, the scale rests on self-play alone.
+- **Ends.** Self-play spreads levels further apart than Stockfish's scale does (about 200 self-play points per 160 Stockfish points over rungs 5–13), so the ends drift from Stockfish's numbers, which is accepted. **Low labels play stronger than Stockfish at the same number, and high labels weaker.** In the pooled phase B games, rung 5, labelled 1146, played like Stockfish 1244, and rung 13, labelled 2574, like Stockfish 2407: roughly, our 1300 plays like Stockfish ~1380 and our 2500 like Stockfish ~2365. Below 1320, where Stockfish has no levels, the scale rests on self-play alone.
 
 ## The public table (23 Dec 2026)
 
-**Self-play ratings:** one joint Bradley–Terry fit of phases A, A2, A3 and A4 (66 edges, 39,600 games, rung 1 = 0): [`fit-pooled.txt`](fit-pooled.txt), unrounded in [`fit-pooled.json`](fit-pooled.json). `phase-a/fit_ladder.py phase-a/results.txt phase-a2/results.txt phase-a3/results.txt phase-a4/results.txt` reproduces both (it writes `fit.json` in the working directory).
+**Self-play ratings:** one joint Bradley–Terry fit of phases A, A2, A3 and A4 (66 edges, 39,600 games, rung 1 = 0): [`fit-pooled.txt`](fit-pooled.txt), unrounded in [`fit-pooled.json`](fit-pooled.json). `phase-a/fit_ladder.py phase-a/results.txt phase-a2/results.txt phase-a3/results.txt phase-a4/results.txt` reproduces `fit-pooled.txt` byte for byte and `fit-pooled.json` to rounding (the last digit can differ with the numeric library; no label can move). It writes `fit.json` in the working directory.
 
 **Offset:** [`phase-b/`](phase-b/) holds the pooled phase B results (runs 1 and 2, 4,200 games, tallied from the PGNs by `tally.py`) and `anchor_fit.py`, a maximum-likelihood fit with each Stockfish level held at its label. Over the eight anchored rungs, Stockfish-anchored minus self-play rating averages **+630.56** (standard error of that mean 30; the two runs' means differ by 44): [`phase-b/anchor.txt`](phase-b/anchor.txt). Public 400 is then self-play −231 and public 2800 self-play 2169.
 
@@ -96,7 +96,7 @@ Between knots, `Level::from_elo` interpolates log₂ nodes, T, K and margin. Bet
 
 Evidence for A2, A3, A4 and B: `mac-phaseA2-1`, `mac-phaseA3-1`, `mac-phaseA4-1`, `mac-phaseB-1`, `mac-phaseB-2` under `~/.local/share/rival-eval-audit/main-search-gates-18/strength/` on omarchy (SHA256SUMS files `6a2f06a7…`, `e72e0103…`, `57af1625…`, `a7f407ba…`, `8fbe2d16…`).
 
-**Opening book:** limited levels use the book from 1400 (`book::DEFAULT_BOOK_MIN_ELO`), as the Java engine does. On this scale 1400 lies between rung 6 and c14 (about 1,200 nodes), and both scales are tied to Stockfish with zero mean offset, so the threshold keeps its meaning: unchanged.
+**Opening book:** limited levels use the book from 1400 (`book::DEFAULT_BOOK_MIN_ELO`), as the Java engine does. On this scale public 1400 lies between rung 6 and c14 (1,217 nodes), and both scales are tied to Stockfish with zero mean offset, so the threshold keeps its meaning: unchanged.
 
 ## Phase C grid
 
