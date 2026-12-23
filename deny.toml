@@ -46,6 +46,7 @@ exceptions = [
     { crate = "rusty-rival", allow = ["GPL-3.0-or-later"] },
     { crate = "epd-runner", allow = ["GPL-3.0-or-later"] },
     { crate = "rusty-rival-mobile", allow = ["GPL-3.0-or-later"] },
+    { crate = "rusty-rival-ffi", allow = ["GPL-3.0-or-later"] },
     # Desktop-only Syzygy tablebase support. Never in the mobile build.
     { crate = "shakmaty", allow = ["GPL-3.0-or-later"] },
     { crate = "shakmaty-syzygy", allow = ["GPL-3.0-or-later"] },
