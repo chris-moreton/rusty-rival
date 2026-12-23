@@ -1,0 +1,4 @@
+module RustyRivalFFI {
+    header "rusty_rival.h"
+    export *
+}
