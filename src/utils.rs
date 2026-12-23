@@ -293,6 +293,34 @@ pub fn format_uci_score(score: Score) -> String {
     }
 }
 
+/// Win/draw/loss per mille for a score, as the Java engine shows it for
+/// `UCI_ShowWDL`: a symmetric presentation estimate (no fitted game-outcome
+/// model), `1000 0 0` / `0 0 1000` for a mate. Display only; search never
+/// reads it.
+pub fn wdl_permille(score: Score) -> (u32, u32, u32) {
+    if score > MATE_START {
+        return (1000, 0, 0);
+    }
+    if score < -MATE_START {
+        return (0, 0, 1000);
+    }
+    // Kotlin roundToInt rounds halves up; these values are never negative.
+    let wins = |cp: f64| (1000.0 / (1.0 + ((100.0 - cp) / 110.0).exp()) + 0.5).floor() as u32;
+    let w = wins(score as f64);
+    let l = wins(-(score as f64));
+    (w, 1000 - w - l, l)
+}
+
+/// The ` wdl W D L` field of an info line: empty unless UCI_ShowWDL is on, so
+/// the line is byte-identical to the one without the option.
+fn wdl_field(search_state: &SearchState, score: Score) -> String {
+    if !search_state.show_wdl {
+        return String::new();
+    }
+    let (w, d, l) = wdl_permille(score);
+    format!(" wdl {} {} {}", w, d, l)
+}
+
 /// Emit one `info` line for `depth` (plus MultiPV lines when the bound is
 /// exact).
 ///
@@ -332,11 +360,12 @@ pub fn send_info(search_state: &mut SearchState, depth: u8, score: Score, pv: &[
         InfoBound::Upper => " upperbound",
     };
     println!(
-        "info depth {} seldepth {} multipv 1 score {}{} nodes {} nps {} hashfull {} time {} pv {}",
+        "info depth {} seldepth {} multipv 1 score {}{}{} nodes {} nps {} hashfull {} time {} pv {}",
         depth,
         search_state.sel_depth,
         format_uci_score(score),
         bound_text,
+        wdl_field(search_state, score),
         total_nodes,
         nps,
         hashfull,
@@ -362,11 +391,12 @@ pub fn send_info(search_state: &mut SearchState, depth: u8, score: Score, pv: &[
         }
         if let Some((line, line_score)) = search_state.pv.get(&m) {
             println!(
-                "info depth {} seldepth {} multipv {} score {} upperbound nodes {} nps {} hashfull {} time {} pv {}",
+                "info depth {} seldepth {} multipv {} score {} upperbound{} nodes {} nps {} hashfull {} time {} pv {}",
                 depth,
                 search_state.sel_depth,
                 index,
                 format_uci_score(*line_score),
+                wdl_field(search_state, *line_score),
                 total_nodes,
                 nps,
                 hashfull,

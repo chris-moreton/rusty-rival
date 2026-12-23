@@ -9,7 +9,7 @@ Usage: python3 tests/protocol/test_uci.py target/release/rusty-rival
 Requires python-chess (`pip install chess==2.0.0`).
 
 Sections still to come, as the work that adds them lands (see the NET-2203 audit):
-  - WDL output with UCI_ShowWDL; `bestmove (none)` with no legal move; `searchmoves` with no legal move;
+  - `bestmove (none)` with no legal move; `searchmoves` with no legal move;
     `go ponder depth N` waiting for ponderhit/stop; a Chess960 castling right with no rook rejected.
   - Exact `go nodes N` (node-limit precision).
   - OwnBook / BookFile / UCI_AnalyseMode (NET-2201 part 2) and UCI_LimitStrength / UCI_Elo (NET-2200).
@@ -54,6 +54,9 @@ class Driver:
         if "bound " in line:
             assert re.search(r" score (?:cp|mate) -?\d+ (?:upper|lower)bound ", line), "malformed bound: " + line
             self.bounds.update(re.findall(r"\b(?:upper|lower)bound\b", line))
+        if " wdl " in line:
+            triple = list(map(int, re.search(r" wdl (\d+) (\d+) (\d+)", line).groups()))
+            assert sum(triple) == 1000, line
         if " pv " in line:
             board = self.board.copy()
             for token in line.split(" pv ")[1].split():
@@ -261,6 +264,28 @@ def chess960(d):
     d.finish({"e1g1"})
 
 
+def show_wdl(d):
+    """UCI_ShowWDL on: every scored line carries `wdl W D L` summing to 1000 (checked in Driver.read),
+    a mate is 1000 0 0, MultiPV runner-up lines too; off again: no wdl at all."""
+    d.option("UCI_ShowWDL", "true")
+    d.pos()
+    d.send("go depth 4")
+    lines = d.finish()
+    assert all(" wdl " in x for x in lines if " score " in x), lines
+    d.pos("7k/8/5KQ1/8/8/8/8/8 w - - 0 1")
+    d.send("go mate 1")
+    assert " wdl 1000 0 0 " in last_info(d.finish())
+    d.option("MultiPV", "2")
+    d.pos()
+    d.send("go depth 3")
+    assert all(" wdl " in x for x in d.finish() if " score " in x)
+    d.option("MultiPV", "1")
+    d.option("UCI_ShowWDL", "false")
+    d.pos()
+    d.send("go depth 4")
+    assert not any(" wdl " in x for x in d.finish())
+
+
 def perft(d):
     """Every row of perft.txt (copied from the Java engine's ci/perft.txt)."""
     for row in PERFT_FILE.read_text().splitlines():
@@ -277,7 +302,7 @@ def perft(d):
     d.option("UCI_Chess960", "false")
 
 
-SECTIONS = [handshake, searches, multipv, mates, pondering, move_overhead, bounds, chess960, perft]
+SECTIONS = [handshake, searches, multipv, mates, show_wdl, pondering, move_overhead, bounds, chess960, perft]
 
 
 def main():
