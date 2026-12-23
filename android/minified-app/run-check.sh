@@ -25,5 +25,7 @@ for _ in $(seq 1 "$timeout"); do
     sleep 1
 done
 echo "minified-app: no result after $timeout s" >&2
+# The cause, if the app's process logged one (negative-control.sh looks for it).
+"$adb" logcat -d | grep -E "NoSuchMethodError|NoSuchFieldError|ClassNotFoundException|UnsatisfiedLinkError|FATAL" | tail -20 || true
 "$adb" logcat -d | tail -100
 exit 1

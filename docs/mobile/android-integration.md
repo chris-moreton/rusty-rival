@@ -1,7 +1,7 @@
 # Using Rusty Rival from the Android app
 
 Rusty Rival replaces the Java engine (`rivalchess-uci`, `rival.jar`). It comes as one AAR,
-`rusty-rival-android-<tag>.aar`. The AAR has the **same Java API** as the Java engine:
+`rival-mobile-<version>-android.aar`. The AAR has the **same Java API** as the Java engine:
 
 - the same packages, classes and method signatures;
 - `com.netsensia.rivalchess.api.RivalEngine`, `com.netsensia.rivalchess.book.PolyglotBook`;
@@ -12,13 +12,13 @@ So the app's engine code compiles unchanged. Underneath, the classes call the Ru
 
 ## 1. Adding the library
 
-1. Take `rusty-rival-android-<tag>.aar` from the release, along with `SHA256SUMS` to check it.
+1. Take `rival-mobile-<version>-android.aar` from the release, along with `rival-mobile-<version>-SHA256SUMS.txt` to check it.
 2. Remove the Java engine's jar from `app/libs` and from the build. The two contain the same class names.
 3. Put the AAR in `app/libs` and depend on it once:
 
    ```groovy
    dependencies {
-       implementation files("libs/rusty-rival-android-<tag>.aar")
+       implementation files("libs/rival-mobile-<version>-android.aar")
    }
    ```
 
@@ -41,7 +41,7 @@ The calls are the same; only the dependency changes. This is the mapping, for re
 |---|---|
 | `new RivalEngine()` | the same. Add `engine.close()` when the screen or controller that owns it is disposed (see section 5) |
 | `RivalEngine.START_FEN`, `DEFAULT_OPENING_BOOK_MIN_ELO` | the same |
-| `setStrengthElo(elo)`, `clearStrengthLimit()`, `newGame()` | the same |
+| `setStrengthElo(elo)`, `clearStrengthLimit()`, `newGame()` | the same; call `newGame()` for every game (section 6) |
 | `startSearch(initialFen, moves, chess960, moveTimeMillis)` → `Request` | the same |
 | `Request.stop()`, `isDone()`, `await()` | the same |
 | `Result.getStatus/getMove/getNodes/getDepth/getElapsedMillis/getScore/isBookMove` | the same |
@@ -50,7 +50,7 @@ The calls are the same; only the dependency changes. This is the mapping, for re
 | `setOpeningBook`, `setOpeningBookEnabled`, `isOpeningBookActive`, `setOpeningBookMinElo`, `setOpeningBookSelection` | the same |
 | `PolyglotBook.loadDefault/load(InputStream)/load(File)/fromBytes/movesFor`, `getSize`, `Selection`, `Entry` | the same; a book also has `close()` |
 | `PlayerRating.START`, `PLACEMENT_GAMES`, `update(...)`, `opponentElo(player[, offset])`, `GameResult` | the same |
-| — | new: `startSearch(..., SearchCallback)`, `RivalEngine.engineVersion()` |
+| — | new: `startSearch(..., SearchCallback)`, `getGameSeed()` / `setGameSeed(long)`, `RivalEngine.engineVersion()` |
 
 What can behave differently:
 
@@ -62,9 +62,9 @@ What can behave differently:
   `chess960`. What the engine returns is unchanged.
 - **Already-compiled code:** Kotlin-only members of the Java engine (`Companion`, `INSTANCE`) do not exist,
   so code compiled against the old jar must be recompiled. Java source compiles as it is.
-- **Strength levels (Elo 400 to 2800):** their calibration is NET-2200. Until a release says it includes
-  them, `setStrengthElo` is checked and stored, and decides opening-book use, but the engine plays at full
-  strength.
+- **Strength levels (Elo 400 to 2800):** the same scale, calibrated afresh for this engine against Stockfish's
+  limited-strength levels. A level is a node budget plus a seeded error model, not a time.
+- **Hash:** 16 MiB per engine, the Hash the levels are calibrated at. The Java engine used 8 MiB.
 
 ## 3. A move
 
@@ -137,8 +137,14 @@ Call it while the engine is idle, and cache the result for the displayed positio
 
 - **Full strength.** The move time (25 ms to one hour) is the search budget, less a margin of 50 ms or half
   the move time, whichever is smaller. So 25 ms searches about 13 ms, and 1,000 ms about 950 ms.
-- **Limited strength.** `setStrengthElo(400..2800)`, with NET-2200's calibration (see section 2). The level
-  stays across `newGame()`.
+- **Limited strength.** `setStrengthElo(400..2800)`. A level is bound by its node budget, not the move time,
+  so it plays the same on every phone; `stop()` still ends it. The level stays across `newGame()`.
+- **Call `newGame()` for every game.** A level's seeded choices come from the game seed, which `newGame()`
+  draws afresh. Without it, every game repeats the same choices. As a safety net, a search whose line
+  neither continues nor takes back the previous one also gets a new seed.
+- **Replaying a game.** `getGameSeed()` returns the game's seed: log it with the game. `setGameSeed(seed)`
+  before replaying the same moves gives the same choices. A replay starts with empty search tables, so a
+  long game may part from the original after a few moves; its strength is the same.
 
 ## 7. Opening book
 
@@ -177,7 +183,7 @@ boolean usingBook = engine.isOpeningBookActive();
 
 ## 9. Memory, size and start-up
 
-- **Memory:** each engine uses an 8 MiB hash plus search tables. The network and the bundled book are
+- **Memory:** each engine uses a 16 MiB hash plus search tables. The network and the bundled book are
   inside the native library, loaded once per process. There are no files, downloads or extra processes.
 - **Start-up:** create the engine outside the first move's clock, for example while the game screen loads.
   The first `RivalEngine` load also loads the native library.
@@ -189,5 +195,12 @@ timeouts.
 
 ## 10. Checking an integration
 
-`rusty-rival-examples-<tag>.zip` contains `RivalAppExample.java`, the Java engine's worked example
+`rival-mobile-<version>-examples.zip` contains `RivalAppExample.java`, the Java engine's worked example
 unchanged. It compiles and runs against the AAR's API.
+
+## 11. Licence
+
+The library is built from the Rusty Rival repository, which is under the GNU General Public License v3.0 or
+later. The release includes the licence (`rival-mobile-<version>-LICENSE.txt`) and the notices for the
+third-party code the library contains (`rival-mobile-<version>-third-party-notices-android.txt`). Both files
+are also inside the AAR, as `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`.

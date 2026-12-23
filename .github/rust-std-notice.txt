@@ -1,0 +1,9 @@
+
+------------------------------------------------------------------------
+The Rust standard library (MIT OR Apache-2.0)
+
+The library is compiled with the Rust toolchain, and the Rust standard library
+(core, alloc, std and their dependencies) is linked into it. The Rust standard
+library is dual-licensed under the MIT licence and the Apache License 2.0; see
+https://github.com/rust-lang/rust/blob/master/COPYRIGHT and
+https://github.com/rust-lang/rust/blob/master/LICENSE-MIT.

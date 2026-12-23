@@ -8,7 +8,7 @@ searches are async or use completion handlers.
 
 Requirements: **Xcode 16** or later, **iOS 13** or later (the package also builds for macOS 11 and later).
 
-1. Take `RustyRival-swift-package-<tag>.zip` from the release and check it against `SHA256SUMS`.
+1. Take `rival-mobile-<version>-swift-package.zip` from the release and check it against `rival-mobile-<version>-SHA256SUMS.txt`.
 2. Unzip it into the project, for example as `Vendor/RustyRival`.
 3. In Xcode, choose **File > Add Package Dependencies… > Add Local…**, select that folder, and add the
    `RustyRival` library to the app target.
@@ -21,7 +21,7 @@ The package is the Swift sources, `Package.swift` and `RustyRivalFFI.xcframework
 
 The network and the opening book are compiled into the library, so there are no resources to bundle.
 
-If you would rather depend on the XCFramework alone, use `RustyRivalFFI-<tag>.xcframework.zip`. Its SwiftPM
+If you would rather depend on the XCFramework alone, use `rival-mobile-<version>-ios-xcframework.zip`. Its SwiftPM
 checksum is in the `.swiftpm-checksum` file, for a `binaryTarget(url:checksum:)`.
 
 App Store:
@@ -36,7 +36,7 @@ App Store:
 ```swift
 import RustyRival
 
-let engine = try RivalEngine()                       // 8 MiB hash, full strength, book off
+let engine = try RivalEngine()                       // 16 MiB hash, full strength, book off
 try engine.newGame()
 try engine.setStrengthElo(1200)
 let reply = try await engine.search(fen: RivalEngine.startFEN,
@@ -97,9 +97,14 @@ mate or stalemate returns `.noLegalMove`.
 ## 5. Time, strength, book and rating
 
 - **Time:** a move time is the search budget, less 50 ms or half the move time, whichever is smaller.
-- **Strength levels** (`setStrengthElo(400...2800)`, kept across `newGame()`): calibrated by NET-2200. Until
-  a release says it includes them, the level is checked and stored, and decides book use, but the engine
-  plays at full strength.
+- **Strength levels** (`setStrengthElo(400...2800)`, kept across `newGame()`): a node budget plus a seeded
+  error model, not a time, so a level plays the same on every device; `stop()` still ends it.
+  - **Call `newGame()` for every game.** A level's seeded choices come from the game seed, which `newGame()`
+    draws afresh; without it every game repeats. As a safety net, a line that neither continues nor takes
+    back the previous one also gets a new seed.
+  - **Replaying a game:** log `engine.gameSeed` with the game; `setGameSeed(_:)` before the same moves gives
+    the same choices (from empty search tables, so a long game may part from the original; its strength is
+    the same).
 - **Book:** `try engine.setOpeningBook(.bundled)` turns on Rival's own book.
   - Its moves come back at once with `isBookMove` true and no score.
   - It is used at full strength and from 1400 up (`setOpeningBookMinElo`), and never in Chess960.
@@ -113,7 +118,15 @@ mate or stalemate returns `.noLegalMove`.
 
 ## 6. Differences from Android
 
-- **Hash size:** iOS chooses it (`RivalEngine(hashMB:)`, default 8 MiB). Android is fixed at 8 MiB.
 - **Freeing:** iOS frees an engine when it is released. Android frees it with `close()`.
 
+Both use a 16 MiB hash, the Hash the strength levels are calibrated at.
+
 Otherwise the two behave the same: they share one engine library and one test plan.
+
+## 7. Licence
+
+The library is built from the Rusty Rival repository, which is under the GNU General Public License v3.0 or
+later. The release includes the licence (`rival-mobile-<version>-LICENSE.txt`) and the notices for the
+third-party code the library contains (`rival-mobile-<version>-third-party-notices-ios.txt`). Both files are
+also inside the Swift package, as `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`, and inside the XCFramework.
