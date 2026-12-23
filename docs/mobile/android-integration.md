@@ -1,5 +1,8 @@
 # Using Rusty Rival from the Android app
 
+Moving from the Java engine (v41.0.0)? Start with the short checklist,
+[switching-from-java-engine.md](switching-from-java-engine.md).
+
 Rusty Rival replaces the Java engine (`rivalchess-uci`, `rival.jar`). It comes as one AAR,
 `rival-mobile-<version>-android.aar`. The AAR has the **same Java API** as the Java engine:
 
@@ -24,8 +27,9 @@ So the app's engine code compiles unchanged. Underneath, the classes call the Ru
 
 What the AAR needs and brings:
 
-- **minSdk 21** (Android 5.0) or higher. The classes are Java 8 bytecode, so any current Android Gradle
-  Plugin can consume them.
+- **minSdk 21** (Android 5.0) or higher, and compileSdk 21 or higher. The classes are Java 8 bytecode.
+  Tested with Android Gradle Plugin 9.5.3 and Gradle 9.9.4: CI builds a separate app from the AAR file with
+  `implementation(files(...))` at compileSdk 34 and runs it on API 21 and 34 emulators.
 - **No other dependencies:** no Kotlin standard library, no JNA, no coroutines.
 - **Native libraries** for `arm64-v8a` and `armeabi-v7a` (phones) and `x86_64` (emulators). Google Play
   installs only the one a device needs.

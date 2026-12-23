@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Installs the R8-minified release build of minified-app on the connected
 # emulator or device, launches it and waits for its RIVAL_R8_CHECK result.
+# An APK path as the argument checks that APK instead (aar-consumer's, which
+# has the same code and package).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 adb="${ANDROID_HOME:?}/platform-tools/adb"
-apk="$here/build/outputs/apk/release/minified-app-release.apk"
+apk="${1:-$here/build/outputs/apk/release/minified-app-release.apk}"
 "$adb" install -r "$apk"
 # A large log buffer, so the lines we look for are not pushed out by the
 # emulator's own chatter (the API 34 Google APIs image logs heavily).
