@@ -72,11 +72,17 @@ jobs:
           # The instrumented tests, then the R8-minified consumer app
           # (minified-app/run-check.sh), which fails if the AAR's keep rules
           # miss anything the native library calls, then the negative control
-          # (the same app built without those rules must fail).
+          # (the same app built without those rules must fail). Then the AAR file
+          # itself, consumed as the switching guide says (implementation(files(...)))
+          # by a separate app build (aar-consumer) at compileSdk 34, checked the same way.
           script: |
             ./gradlew --no-daemon :rival:connectedDebugAndroidTest -PrivalAbis=x86_64
             ./gradlew --no-daemon :minified-app:assembleRelease -PrivalAbis=x86_64 -PskipCargo
             minified-app/run-check.sh
             minified-app/negative-control.sh
+            ./gradlew --no-daemon :rival:assembleRelease -PrivalAbis=x86_64 -PskipCargo
+            cp rival/build/outputs/aar/rival-release.aar aar-consumer/libs/rival-mobile-android.aar
+            ./gradlew --no-daemon -p aar-consumer assembleRelease
+            minified-app/run-check.sh aar-consumer/build/outputs/apk/release/aar-consumer-release.apk
             ./gradlew --no-daemon :measure-app:assembleRelease -PrivalAbis=x86_64 -PskipCargo
             measure-app/run.sh

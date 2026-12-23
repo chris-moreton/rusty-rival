@@ -14,6 +14,11 @@ android {
         minSdk = 21
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+        // The classes use only java.* APIs, so an app may compile against any
+        // SDK from 21 up; without this the AAR would demand compileSdk 36.
+        aarMetadata {
+            minCompileSdk = 21
+        }
     }
 
     compileOptions {
