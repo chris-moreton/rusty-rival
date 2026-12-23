@@ -1,0 +1,4 @@
+RustyRivalFFI.xcframework/
+.build/
+.swiftpm/
+*.xcresult

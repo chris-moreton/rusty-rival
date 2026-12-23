@@ -27,6 +27,13 @@ cd android
 ./check-host.sh                                   # the Java API on a desktop JVM, no emulator
 ```
 
+`minified-app/` is a consumer app whose release build is shrunk and obfuscated by R8. Build it with
+`./gradlew :minified-app:assembleRelease`, then run `minified-app/run-check.sh`. It installs the app on the
+running emulator or device, launches it, and reads its `RIVAL_R8_CHECK` result from the log. The app runs a
+search, a stop, a callback, the book, a refused FEN and a rating. It passes only if the AAR's consumer rules
+keep everything the native library calls through JNI. With the rules removed it fails with a
+`NoSuchMethodError` for `RivalEngine$Job.complete`.
+
 `check-host.sh` runs `examples/RivalAppExample.java`, the Java engine's worked example, unchanged.
 
 ## Differences from the Java engine
@@ -44,6 +51,8 @@ so already-compiled code does not link). What it can see change:
 - **Error messages:** descriptive (`Illegal move at ply 5: a1a8`). The exception types match, but where Java
   says `Failed requirement.` the messages differ.
 - **Book lifetime:** `PolyglotBook.close()` frees a book; engines already using it keep their own reference.
+- **iOS differs:** the Swift API chooses the hash size (`RivalEngine(hashMB:)`) and frees an engine when it is
+  released. Here the hash is fixed at the Java facade's 8 MiB, and `close()` frees an engine.
 - **Strength levels:** these come from NET-2200. Until it lands, `setStrengthElo` decides book use and
   searches play at full strength.
 

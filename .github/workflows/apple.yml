@@ -1,0 +1,58 @@
+on: [push, pull_request]
+
+name: iOS library
+
+# NET-2205: the C ABI, the XCFramework and the Swift package. Runs the C ABI
+# test, builds RustyRivalFFI.xcframework (iOS device, iOS simulator, macOS),
+# then the Swift tests on macOS and on an iOS simulator.
+jobs:
+  apple:
+    name: XCFramework, Swift tests (macOS and iOS simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      # Pinned as in android.yml.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Tool versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: C ABI test (ffi/tests/c)
+        run: ffi/tests/c/run.sh
+      - name: Build the XCFramework
+        run: apple/build-xcframework.sh
+      - name: Swift tests on macOS
+        working-directory: apple
+        run: swift test
+      - name: Swift tests on an iOS simulator
+        working-directory: apple
+        run: |
+          xcodebuild -list
+          scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; s=json.load(sys.stdin)["workspace"]["schemes"]; print("RustyRival-Package" if "RustyRival-Package" in s else s[0])')
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          print(next(x["udid"] for runtime, xs in sorted(d.items(), reverse=True) if "iOS" in runtime for x in xs if x["name"].startswith("iPhone")))')
+          echo "scheme $scheme, simulator $device"
+          xcodebuild test -scheme "$scheme" -destination "id=$device" | tail -40
+          exit "${PIPESTATUS[0]}"
+      - name: Size, and Apple required-reason API symbols the library uses
+        run: |
+          du -sh apple/RustyRivalFFI.xcframework
+          ls -l target/aarch64-apple-ios/release/librusty_rival_ffi.a
+          echo "Required-reason API symbols referenced by the iOS library (privacy manifest):"
+          nm -u target/aarch64-apple-ios/release/librusty_rival_ffi.a 2>/dev/null | grep -E '_(mach_absolute_time|stat|fstat|lstat|fstatat|statfs|fstatfs|getattrlist|fgetattrlist|getattrlistbulk|setattrlist|utimes|futimes|utimensat|futimens|clock_gettime|sysctl|sysctlbyname)$' | sort -u || true
+      - name: Zip the XCFramework
+        run: cd apple && zip -qr RustyRivalFFI.xcframework.zip RustyRivalFFI.xcframework && ls -l RustyRivalFFI.xcframework.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rusty-rival-xcframework
+          path: apple/RustyRivalFFI.xcframework.zip
