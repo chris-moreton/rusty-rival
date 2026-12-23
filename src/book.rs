@@ -222,10 +222,17 @@ impl PolyglotPosition {
         let mut pieces = [b' '; 64];
         for (row, text) in ranks.iter().enumerate() {
             let mut file = 0usize;
+            let mut previous_was_digit = false;
             for c in text.bytes() {
                 if (b'1'..=b'8').contains(&c) {
+                    // "44" adds up to 8 but is not a FEN rank: empty squares are one digit.
+                    if previous_was_digit {
+                        return Err(BookError::InvalidFen);
+                    }
+                    previous_was_digit = true;
                     file += usize::from(c - b'0');
                 } else {
+                    previous_was_digit = false;
                     if file >= 8 || !b"pnbrqk".contains(&c.to_ascii_lowercase()) {
                         return Err(BookError::InvalidFen);
                     }
@@ -236,6 +243,9 @@ impl PolyglotPosition {
             if file != 8 {
                 return Err(BookError::InvalidFen);
             }
+        }
+        if pieces.iter().filter(|&&p| p == b'K').count() != 1 || pieces.iter().filter(|&&p| p == b'k').count() != 1 {
+            return Err(BookError::InvalidFen);
         }
         let white_to_move = match fields[1] {
             "w" => true,

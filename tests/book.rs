@@ -269,6 +269,10 @@ fn keys_sort_unsigned_above_the_sign_bit() {
 #[test]
 fn rejects_malformed_fens() {
     for bad in [
+        "44/8/8/8/8/8/8/4K2k w - - 0 1",
+        "8/8/8/8/8/8/8/8 w - - 0 1",
+        "4k3/8/8/8/8/8/8/8 w - - 0 1",
+        "4kk2/8/8/8/8/8/8/4K3 w - - 0 1",
         "",
         "8/8/8 w",
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR x KQkq - 0 1",
