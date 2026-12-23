@@ -24,7 +24,13 @@ xcrun swiftc "${common[@]}" -module-name WithoutEngine "$here/without-engine.swi
 xcrun swiftc "${common[@]}" -module-name WithEngine \
     -Xcc -fmodule-map-file="$repo/ffi/include/module.modulemap" -I "$repo/ffi/include" \
     "$repo"/apple/Sources/RustyRival/*.swift "$out/main.swift" \
-    -L "$lib" -lrusty_rival_ffi -o "$out/with"
+    "$lib/librusty_rival_ffi.a" -o "$out/with"
+# The static archive, never the dylib cargo also builds beside it: the engine
+# must be inside the app binary, as in an app built from the XCFramework.
+if otool -L "$out/with" | grep -q rusty_rival; then
+    echo "size check: the app links the engine dynamically; the numbers would be wrong" >&2
+    exit 1
+fi
 for b in with without; do
     xcrun strip "$out/$b"
     (cd "$out" && zip -q -9 "$b.zip" "$b")
