@@ -218,7 +218,8 @@ timeouts.
 ## 10. Checking an integration
 
 `rival-mobile-<version>-examples.zip` holds reference code to copy into the app: `RivalAppExample.java`,
-the Java engine's worked example (unchanged apart from comments), which uses every call in order, and
+the Java engine's worked example (unchanged apart from comments), which uses the main calls in order
+(it does not call `close()`; see section 5), and
 `LongGameCheck.java`, a 600-ply game. They compile against the AAR's API, but the engine is an Android
 native library, so they run only inside an Android app (off the main thread), not on a desktop JVM.
 

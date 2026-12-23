@@ -33,7 +33,8 @@ release by its title or tag. From it, take:
 1. **Remove the Java engine jar** from `app/libs` and from the build. Both contain
    `com.netsensia.rivalchess.*`, so they cannot be on the classpath together. Check a wildcard such as
    `fileTree(dir: 'libs', include: ['*.jar'])` no longer picks it up.
-2. **Add the AAR once,** in the app module's build file. Groovy (`build.gradle`):
+2. **Put the AAR in `app/libs`** (keeping its file name) **and add it once** in the app module's build
+   file. Groovy (`build.gradle`):
 
    ```groovy
    dependencies {
@@ -103,8 +104,15 @@ and the enums' `getEntries()` are gone.
 
 **Things to add to the app**
 
-- **`engine.close()`** frees the native engine at once. Call it when the screen or controller that owns the
-  engine is disposed. Closing twice does nothing; any other engine call after it throws
+- **`engine.close()`: new, and the app must call it.** v41 had no `close()`; this engine holds native
+  memory, so call `close()` on each engine when the app is finished with it, for example when the screen or
+  controller that owns it is disposed:
+
+  ```java
+  engine.close();   // e.g. in onDestroy(), or wherever the engine's owner is torn down
+  ```
+
+  It frees the native engine at once. Closing twice does nothing; any other engine call after it throws
   `IllegalStateException`. A search still running when you close completes with the best move so far
   (`MOVE`), so `stop()` it first if you want `STOPPED`. An engine you never close is freed when it is
   garbage-collected, but don't rely on that.
@@ -207,9 +215,10 @@ engine.close();                                        // when the owner is disp
 
 1. Build the app's release variant (minified) and play a game at full strength and at a level, with the book
    on.
-2. For a known-good reference for every call, compare the app's code with `RivalAppExample.java` from the
-   examples zip. To run it, copy its body into the app (off the main thread); it cannot run on a desktop
-   JVM.
+2. For a known-good reference for the main calls (a level, a search, the book, a position check and the
+   rating), compare the app's code with `RivalAppExample.java` from the examples zip. It does not call
+   `close()`, which the app must add (section 5). To run it, copy its body into the app (off the main
+   thread); it cannot run on a desktop JVM.
 3. Watch the log for `UnsatisfiedLinkError`. It means the device's ABI was filtered out (section 2, step 6)
    or the native library was stripped (section 3).
 
