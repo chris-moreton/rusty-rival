@@ -1,0 +1,10 @@
+scan r1 games_lines 104 scan 1394 searched 5143 share 0.213
+scan r2 games_lines 104 scan 1258 searched 4887 share 0.205
+scan r3 games_lines 104 scan 665 searched 5658 share 0.105
+scan r4 games_lines 104 scan 390 searched 5530 share 0.066
+scan r5 games_lines 104 scan 250 searched 5831 share 0.041
+scan r6 games_lines 104 scan 208 searched 6216 share 0.032
+scan r7 games_lines 104 scan 172 searched 6508 share 0.026
+scan r8 games_lines 104 scan 174 searched 6223 share 0.027
+scan r9 games_lines 104 scan 185 searched 6021 share 0.030
+scan r10 games_lines 104 scan 170 searched 5393 share 0.031
