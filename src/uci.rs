@@ -862,11 +862,13 @@ fn parse_searchmoves(line: &str, position: &Position) -> Option<Vec<Move>> {
             "infinite",
         ];
 
+        let mut listed = 0;
         for token in after_keyword.split_whitespace() {
             // Stop if we hit another keyword
             if keywords.contains(&token) {
                 break;
             }
+            listed += 1;
             // Only legal moves count: an illegal one would leave the root
             // with nothing to search and the engine with no move to play.
             if !is_legal_move(position, token) {
@@ -880,8 +882,16 @@ fn parse_searchmoves(line: &str, position: &Position) -> Option<Vec<Move>> {
 
         if moves.is_empty() {
             // Nothing legal in the list: search every move rather than
-            // return no move from a position that has one.
-            println!("info string searchmoves: no legal move in the list, searching all moves");
+            // return no move from a position that has one. Say so only when
+            // something was listed and the position has a move to search.
+            let has_legal_move = generate_moves(position).into_iter().any(|m| {
+                let mut after = *position;
+                make_move(position, m, &mut after);
+                !is_check(&after, position.mover)
+            });
+            if listed > 0 && has_legal_move {
+                println!("info string searchmoves: no legal move in the list, searching all moves");
+            }
             None
         } else {
             Some(moves)
