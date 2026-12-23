@@ -40,8 +40,11 @@ release by its title or tag. From it, take:
    }
    ```
 
-3. **minSdk 21** (Android 5.0) or higher. The AAR's manifest declares it, so a lower app minSdk fails the
-   manifest merge.
+3. **Raise the app's minSdk to 21 (Android 5.0) if it is lower.** Chris has decided the app requires
+   Android 5.0 from this release on. Set `minSdk = 21` (or `minSdkVersion 21`) in the app module. The AAR's
+   manifest declares minSdk 21, so leaving the app lower fails the manifest merge. What this means for
+   users: devices on Android 4.x stop getting app updates from Google Play; the copy already installed on
+   them keeps working, at the last version that supported them.
 4. **compileSdk 21 or higher.** The classes are Java 8 bytecode, like v41's, and use only `java.*` APIs:
    no Kotlin, no AndroidX, no desugaring needed. (The v41 jar also carried the Kotlin standard library
    inside it; that is gone.)
