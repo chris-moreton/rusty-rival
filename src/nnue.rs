@@ -10,6 +10,7 @@
 
 use crate::types::{Mover, Pieces, Position, Score};
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 // Network dimensions
 pub const INPUT_SIZE: usize = 768;
@@ -119,6 +120,15 @@ impl NnueNetwork {
     /// Load the embedded network.
     pub fn embedded() -> Self {
         Self::from_bytes(EMBEDDED_NET)
+    }
+
+    /// The embedded network, parsed once per process and shared by every
+    /// search state. The weights are read-only after loading, so engine
+    /// instances in one process share them safely and none pays the parse
+    /// (about 800 KB) again.
+    pub fn shared() -> Arc<Self> {
+        static SHARED: OnceLock<Arc<NnueNetwork>> = OnceLock::new();
+        SHARED.get_or_init(|| Arc::new(Self::embedded())).clone()
     }
 
     /// Load network from raw quantised.bin bytes.

@@ -16,9 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::evaluate::evaluate_position;
-use crate::fen::{get_fen, get_position, promotion_mask, set_uci_notation, uci_move_from_move, uci_notation_move};
+use crate::fen::{get_fen, get_position, set_uci_notation, uci_move_from_move, uci_notation_move};
 use crate::make_move::make_move;
-use crate::move_constants::{PROMOTION_FULL_MOVE_MASK, START_POS};
+use crate::move_constants::START_POS;
 use crate::moves::{generate_moves, is_check};
 
 use crate::datagen::cmd_datagen;
@@ -28,6 +28,8 @@ use crate::types::{set_stop, Move, Position, SearchHandle, SearchState, SharedHa
 use crate::types::{WorkerBuffers, WorkerResult};
 use crate::uci_bench::cmd_benchmark;
 use crate::utils::hydrate_move_from_algebraic_move;
+// Moved to utils so the engine library can check moves without the UCI layer.
+pub use crate::utils::is_legal_move;
 
 fn replace_shortcuts(l: &str) -> &str {
     match l {
@@ -351,30 +353,6 @@ fn fen_and_moves(parts: Vec<&str>) -> (String, Vec<String>) {
         .collect();
 
     (fen.trim().parse().unwrap(), moves)
-}
-
-pub fn is_legal_move(position: &Position, algebraic_move: &str) -> bool {
-    // Compared as a move rather than as text, so a castle is accepted in
-    // either spelling: `e1g1`, or the `UCI_Chess960` king-takes-rook `e1h1`
-    // that lichess-bot sends (NET-1762). The token must be exactly four
-    // characters or four plus a lowercase promotion piece, because the parser
-    // ignores anything after the fifth (`b7b8qjunk` would read as `b7b8q`).
-    // The hydrated move must carry exactly the promotion the token names:
-    // hydration drops promotion bits from a castle, so `e1g1q` would
-    // otherwise read as the castle. Other malformed text hydrates to a move
-    // the generator never produces.
-    let promotion = match algebraic_move.as_bytes() {
-        [_, _, _, _] => 0,
-        [_, _, _, _, piece @ (b'q' | b'r' | b'b' | b'n')] => promotion_mask((*piece as char).to_string()),
-        _ => return false,
-    };
-    let mv = hydrate_move_from_algebraic_move(position, algebraic_move.to_string());
-    if mv & PROMOTION_FULL_MOVE_MASK != promotion || !generate_moves(position).contains(&mv) {
-        return false;
-    }
-    let mut new_position = *position;
-    make_move(position, mv, &mut new_position);
-    !is_check(&new_position, position.mover)
 }
 
 fn cmd_position(uci_state: &mut UciState, search_state: &mut SearchState, parts: Vec<&str>) -> Either<String, Option<String>> {
