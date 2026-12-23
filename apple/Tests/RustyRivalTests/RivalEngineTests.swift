@@ -214,19 +214,26 @@ final class RivalEngineTests: XCTestCase {
     // MARK: Swift API
 
     func testTheCompletionHandlerGetsTheResultOffTheCallingThread() throws {
+        final class Seen: @unchecked Sendable {
+            let lock = NSLock()
+            var result: SearchResult?
+            var onMainThread = true
+        }
         let done = expectation(description: "completion")
-        var got: SearchResult?
-        var onCaller = true
-        let caller = Thread.current
+        let seen = Seen()
         let request = try engine.startSearch(fen: start, moves: ["e2e4", "e7e5"], moveTimeMillis: 100) { result in
-            got = try? result.get()
-            onCaller = Thread.current == caller
+            seen.lock.lock()
+            seen.result = try? result.get()
+            seen.onMainThread = Thread.isMainThread
+            seen.lock.unlock()
             done.fulfill()
         }
         wait(for: [done], timeout: 10)
-        XCTAssertFalse(onCaller)
-        XCTAssertEqual(got?.status, .move)
-        XCTAssertEqual(try request.wait(), got)
+        seen.lock.lock()
+        defer { seen.lock.unlock() }
+        XCTAssertFalse(seen.onMainThread)
+        XCTAssertEqual(seen.result?.status, .move)
+        XCTAssertEqual(try request.wait(), seen.result)
     }
 
     func testAsyncSearchAndCancellation() async throws {

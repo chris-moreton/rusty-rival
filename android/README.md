@@ -44,6 +44,8 @@ so already-compiled code does not link). What it can see change:
 - **Error messages:** descriptive (`Illegal move at ply 5: a1a8`). The exception types match, but where Java
   says `Failed requirement.` the messages differ.
 - **Book lifetime:** `PolyglotBook.close()` frees a book; engines already using it keep their own reference.
+- **iOS differs:** the Swift API chooses the hash size (`RivalEngine(hashMB:)`) and frees an engine when it is
+  released. Here the hash is fixed at the Java facade's 8 MiB, and `close()` frees an engine.
 - **Strength levels:** these come from NET-2200. Until it lands, `setStrengthElo` decides book use and
   searches play at full strength.
 

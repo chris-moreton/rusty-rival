@@ -10,7 +10,7 @@ import Foundation
 import RustyRivalFFI
 
 /// An engine failure, with the engine's message.
-public enum RivalError: Error, Equatable, CustomStringConvertible {
+public enum RivalError: Error, Equatable, Sendable, CustomStringConvertible {
     /// The FEN is malformed or describes an impossible position.
     case invalidFEN(String)
     /// A move is malformed or not legal where it is played.
@@ -160,9 +160,9 @@ public final class SearchRequest: @unchecked Sendable {
 final class ResultBox: @unchecked Sendable {
     private let condition = NSCondition()
     private var result: Result<SearchResult, RivalError>?
-    private let completion: ((Result<SearchResult, RivalError>) -> Void)?
+    private let completion: (@Sendable (Result<SearchResult, RivalError>) -> Void)?
 
-    init(completion: ((Result<SearchResult, RivalError>) -> Void)?) {
+    init(completion: (@Sendable (Result<SearchResult, RivalError>) -> Void)?) {
         self.completion = completion
     }
 
@@ -279,7 +279,9 @@ public final class RivalEngine: @unchecked Sendable {
 
     /// Starts searching the position reached by `moves` from `fen` for about
     /// `moveTimeMillis` (25 to 3,600,000). The FEN and moves are checked before
-    /// this returns. `completion`, if given, gets the result on the engine's
+    /// this returns. `completion` is `@Sendable`: it runs on the engine's
+    /// worker thread, so main-actor code hops back itself (for example with
+    /// `Task { @MainActor in ... }`). `completion`, if given, gets the result on the engine's
     /// worker thread.
     @discardableResult
     public func startSearch(
@@ -287,7 +289,7 @@ public final class RivalEngine: @unchecked Sendable {
         moves: [String] = [],
         chess960: Bool = false,
         moveTimeMillis: Int,
-        completion: ((Result<SearchResult, RivalError>) -> Void)? = nil
+        completion: (@Sendable (Result<SearchResult, RivalError>) -> Void)? = nil
     ) throws -> SearchRequest {
         let box = ResultBox(completion: completion)
         let context = Unmanaged.passRetained(box).toOpaque()
@@ -305,7 +307,9 @@ public final class RivalEngine: @unchecked Sendable {
         }
     }
 
-    /// Searches and returns the result. Cancelling the task stops the search.
+    /// Searches and returns the result. Cancelling the task stops the search:
+    /// it then returns normally, with status `.stopped` (or `.move` if the
+    /// search had already finished), and does not throw CancellationError.
     public func search(fen: String, moves: [String] = [], chess960: Bool = false, moveTimeMillis: Int) async throws -> SearchResult {
         let holder = RequestHolder()
         return try await withTaskCancellationHandler {

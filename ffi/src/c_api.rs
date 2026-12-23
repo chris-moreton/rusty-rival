@@ -260,8 +260,9 @@ pub unsafe extern "C" fn rr_position_clear(position: *mut RrPosition) {
     if let Some(p) = position.as_mut() {
         free_string(p.fen);
         if !p.legal_moves.is_null() {
-            let moves = Vec::from_raw_parts(p.legal_moves, p.legal_move_count, p.legal_move_count);
-            for m in moves {
+            // Exactly the boxed slice rr_engine_inspect_position made.
+            let moves = Box::from_raw(ptr::slice_from_raw_parts_mut(p.legal_moves, p.legal_move_count));
+            for &m in moves.iter() {
                 free_string(m);
             }
         }
@@ -394,11 +395,15 @@ pub extern "C" fn rr_engine_inspect_position(
         let moves = move_list(moves, move_count)?;
         let refs: Vec<&str> = moves.iter().map(String::as_str).collect();
         let info = engine(engine_handle)?.engine.inspect_position(fen, &refs, chess960)?;
-        let mut legal: Vec<*mut c_char> = info.legal_moves.iter().map(|m| c_string(m)).collect();
-        legal.shrink_to_fit();
+        // A boxed slice: its allocation is exactly `count` long, so
+        // rr_position_clear can rebuild it.
+        let legal: Box<[*mut c_char]> = info.legal_moves.iter().map(|m| c_string(m)).collect();
         let count = legal.len();
-        let legal_ptr = if count == 0 { ptr::null_mut() } else { legal.as_mut_ptr() };
-        std::mem::forget(legal);
+        let legal_ptr = if count == 0 {
+            ptr::null_mut()
+        } else {
+            Box::into_raw(legal) as *mut *mut c_char
+        };
         // SAFETY: checked non-null above.
         unsafe {
             *out = RrPosition {
@@ -540,20 +545,22 @@ pub extern "C" fn rr_book_moves_for(
         let book = unsafe { book.as_ref() }.ok_or_else(|| invalid("book is null"))?;
         let fen = text(fen, "fen")?;
         let entries = book.0.moves_for(fen).map_err(|e| invalid(&format!("{}", e)))?;
-        let mut moves: Vec<RrBookMove> = entries
+        let moves: Box<[RrBookMove]> = entries
             .iter()
             .map(|e| RrBookMove {
                 uci_move: c_string(&e.uci_move),
                 weight: i32::from(e.weight),
             })
             .collect();
-        moves.shrink_to_fit();
-        // SAFETY: checked non-null above.
+        // SAFETY: checked non-null above. A boxed slice, as rr_book_moves_free expects.
         unsafe {
             *count = moves.len();
-            *out = if moves.is_empty() { ptr::null_mut() } else { moves.as_mut_ptr() };
+            *out = if moves.is_empty() {
+                ptr::null_mut()
+            } else {
+                Box::into_raw(moves) as *mut RrBookMove
+            };
         }
-        std::mem::forget(moves);
         Ok(true)
     })
 }
@@ -563,7 +570,7 @@ pub extern "C" fn rr_book_moves_for(
 #[no_mangle]
 pub unsafe extern "C" fn rr_book_moves_free(moves: *mut RrBookMove, count: usize) {
     if !moves.is_null() {
-        for m in Vec::from_raw_parts(moves, count, count) {
+        for m in Box::from_raw(ptr::slice_from_raw_parts_mut(moves, count)).iter() {
             free_string(m.uci_move);
         }
     }

@@ -20,14 +20,18 @@ let reply = try await engine.search(fen: RivalEngine.startFEN, moves: ["e2e4"], 
 let position = try engine.inspectPosition(fen: RivalEngine.startFEN, moves: ["e2e4", reply.move!])
 ```
 
-- **Search results:** `search(...)` is async, and cancelling the task stops the search.
-  `startSearch(..., completion:)` calls back on the engine's worker thread and returns a `SearchRequest`, which
-  has `stop()`, `isDone` and `wait()`.
+- **Search results:** `search(...)` is async. Cancelling the task stops the search, and the call then returns
+  normally with status `.stopped` (or `.move` if the search had already finished); it does not throw
+  `CancellationError`. `startSearch(..., completion:)` returns a `SearchRequest` (`stop()`, `isDone`, `wait()`).
+  Its completion is `@Sendable` and runs on the engine's worker thread, so main-actor code hops back itself
+  (`Task { @MainActor in ... }`). A Swift 6 language-mode test target checks this from `@MainActor` code.
 - **Busy engine:** one search runs at a time. Any other call during a search throws `RivalError.busy`. Bad input
   throws `.invalidFEN`, `.illegalMove` or `.invalidArgument`.
 - **Other types:** `PolyglotBook` (`.bundled`, `init(data:)`, `moves(for:)`), and `PlayerRating` with
   `GameResult`.
 - **Releasing an engine** stops its search.
+- **Differences from Android:** iOS chooses the hash size (`RivalEngine(hashMB:)`, default 8 MiB), and frees an
+  engine when it is released. Android is fixed at 8 MiB and frees an engine with `close()` (or when collected).
 
 ## Building and testing (macOS, Xcode)
 
