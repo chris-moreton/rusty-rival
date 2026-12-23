@@ -100,8 +100,8 @@ mate or stalemate returns `.noLegalMove`.
 - **Strength levels** (`setStrengthElo(400...2800)`, kept across `newGame()`): a node budget plus a seeded
   error model, not a time, so a level plays the same on every device; `stop()` still ends it.
   - **Call `newGame()` for every game.** A level's seeded choices come from the game seed, which `newGame()`
-    draws afresh; without it every game repeats. As a safety net, a line that neither continues nor takes
-    back the previous one also gets a new seed.
+    draws afresh; without it every game repeats. As a safety net, a search with a different start FEN,
+    or a different first move from the previous search's, also gets a new seed; takebacks keep it.
   - **Replaying a game:** log `engine.gameSeed` with the game; `setGameSeed(_:)` before the same moves gives
     the same choices (from empty search tables, so a long game may part from the original; its strength is
     the same).

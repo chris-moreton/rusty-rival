@@ -140,8 +140,9 @@ Call it while the engine is idle, and cache the result for the displayed positio
 - **Limited strength.** `setStrengthElo(400..2800)`. A level is bound by its node budget, not the move time,
   so it plays the same on every phone; `stop()` still ends it. The level stays across `newGame()`.
 - **Call `newGame()` for every game.** A level's seeded choices come from the game seed, which `newGame()`
-  draws afresh. Without it, every game repeats the same choices. As a safety net, a search whose line
-  neither continues nor takes back the previous one also gets a new seed.
+  draws afresh. Without it, every game repeats the same choices. As a safety net, a search with a
+  different start FEN, or a different first move from the previous search's, also gets a new seed; takebacks
+  keep it. A game that starts with the same first move as the last one is only new after `newGame()`.
 - **Replaying a game.** `getGameSeed()` returns the game's seed: log it with the game. `setGameSeed(seed)`
   before replaying the same moves gives the same choices. A replay starts with empty search tables, so a
   long game may part from the original after a few moves; its strength is the same.
