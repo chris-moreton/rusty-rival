@@ -20,3 +20,11 @@ jobs:
         with:
           command: check licenses
           arguments: --workspace
+      # The mobile library alone: deny-mobile.toml has no exception for the
+      # desktop-only Syzygy crates, so they fail this check if they ever reach
+      # the mobile build.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+        with:
+          manifest-path: mobile/Cargo.toml
+          command: check licenses
+          arguments: --config deny-mobile.toml

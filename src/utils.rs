@@ -1,11 +1,13 @@
 use crate::bitboards::{bit, BLACK_PASSED_PAWN_MASK, WHITE_PASSED_PAWN_MASK};
 use crate::engine_constants::{BISHOP_VALUE_AVERAGE, KNIGHT_VALUE_AVERAGE, PAWN_VALUE_AVERAGE, QUEEN_VALUE_AVERAGE, ROOK_VALUE_AVERAGE};
-use crate::fen::{get_fen, get_position, move_from_algebraic_move, uci_notation_path};
+use crate::fen::{get_fen, get_position, move_from_algebraic_move, promotion_mask, uci_notation_path};
+use crate::make_move::make_move;
 use crate::move_constants::{
     castle_index_of_move, CASTLE_FLAG, CASTLE_INDEX, CASTLE_MOVE_MASKS, CASTLE_VARS_KING_TO, KING_INDEX, PIECE_MASK_BISHOP,
     PIECE_MASK_FULL, PIECE_MASK_KING, PIECE_MASK_KNIGHT, PIECE_MASK_PAWN, PIECE_MASK_QUEEN, PIECE_MASK_ROOK, PROMOTION_BISHOP_MOVE_MASK,
     PROMOTION_FULL_MOVE_MASK, PROMOTION_KNIGHT_MOVE_MASK, PROMOTION_QUEEN_MOVE_MASK, PROMOTION_ROOK_MOVE_MASK, QUEEN_INDEX,
 };
+use crate::moves::{generate_moves, is_check};
 use crate::opponent;
 use crate::search::{sync_nodes, MATE_SCORE, MATE_START};
 use crate::types::{Bitboard, Move, Position, Score, SearchState, Square, BLACK, WHITE};
@@ -374,4 +376,30 @@ pub fn send_info(search_state: &mut SearchState, depth: u8, score: Score, pv: &[
             index += 1;
         }
     }
+}
+
+/// Whether `algebraic_move` (UCI notation, a castle in either spelling) is a
+/// legal move in `position`.
+pub fn is_legal_move(position: &Position, algebraic_move: &str) -> bool {
+    // Compared as a move rather than as text, so a castle is accepted in
+    // either spelling: `e1g1`, or the `UCI_Chess960` king-takes-rook `e1h1`
+    // that lichess-bot sends (NET-1762). The token must be exactly four
+    // characters or four plus a lowercase promotion piece, because the parser
+    // ignores anything after the fifth (`b7b8qjunk` would read as `b7b8q`).
+    // The hydrated move must carry exactly the promotion the token names:
+    // hydration drops promotion bits from a castle, so `e1g1q` would
+    // otherwise read as the castle. Other malformed text hydrates to a move
+    // the generator never produces.
+    let promotion = match algebraic_move.as_bytes() {
+        [_, _, _, _] => 0,
+        [_, _, _, _, piece @ (b'q' | b'r' | b'b' | b'n')] => promotion_mask((*piece as char).to_string()),
+        _ => return false,
+    };
+    let mv = hydrate_move_from_algebraic_move(position, algebraic_move.to_string());
+    if mv & PROMOTION_FULL_MOVE_MASK != promotion || !generate_moves(position).contains(&mv) {
+        return false;
+    }
+    let mut new_position = *position;
+    make_move(position, mv, &mut new_position);
+    !is_check(&new_position, position.mover)
 }

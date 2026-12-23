@@ -1,4 +1,17 @@
+//! Rusty Rival: the engine as a library.
+//!
+//! With default features (`desktop`) this is everything the UCI binary in
+//! `src/main.rs` uses. With `default-features = false` it is the engine alone
+//! (search, evaluation, move generation, FEN), which is what the mobile crate
+//! embeds: no Syzygy, no UCI command layer and nothing that prints. See the
+//! `[features]` table in `Cargo.toml`.
+
+/// The engine version, from the root `Cargo.toml`. Embedding crates report this
+/// rather than a version of their own.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod bitboards;
+#[cfg(feature = "uci")]
 pub mod datagen;
 pub mod engine_constants;
 pub mod evaluate;
@@ -20,9 +33,15 @@ pub mod quiesce;
 pub mod rating;
 pub mod search;
 pub mod see;
+#[cfg(feature = "tablebase")]
+pub mod tablebase;
+#[cfg(not(feature = "tablebase"))]
+#[path = "tablebase_stub.rs"]
 pub mod tablebase;
 pub mod tune;
 pub mod types;
+#[cfg(feature = "uci")]
 pub mod uci;
+#[cfg(feature = "uci")]
 pub mod uci_bench;
 pub mod utils;

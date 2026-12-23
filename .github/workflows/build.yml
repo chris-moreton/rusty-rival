@@ -60,6 +60,47 @@ jobs:
           toolchain: 1.98.1
       - run: cargo test -p epd-runner
 
+  mobile:
+    name: Mobile library (no desktop deps, ARM bench signature)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf
+      - name: No desktop-only or GPL third-party crates in the mobile build
+        run: |
+          cargo tree -p rusty-rival-mobile -e normal --prefix none | tee tree.txt
+          if grep -E '^(shakmaty|shakmaty-syzygy|rustyline|mimalloc|ansi_term|rayon|regex|zstd|rand) ' tree.txt; then
+            echo "desktop-only crate in the mobile build"; exit 1
+          fi
+      - name: Bench signature through the library on x86_64, aarch64 and armv7
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER: rust-lld
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq qemu-user
+          cargo build --release --bin rusty-rival
+          expected=$(printf 'bench\nquit\n' | target/release/rusty-rival | sed -n 's/^Nodes searched: *//p' | tr -d ,)
+          echo "UCI bench: $expected"
+          cargo build --release -p rusty-rival-mobile --example bench
+          cargo build --release -p rusty-rival-mobile --example bench --target aarch64-unknown-linux-musl
+          cargo build --release -p rusty-rival-mobile --example bench --target armv7-unknown-linux-musleabihf
+          status=0
+          for run in "target/release/examples/bench" \
+                     "qemu-aarch64 target/aarch64-unknown-linux-musl/release/examples/bench" \
+                     "qemu-arm target/armv7-unknown-linux-musleabihf/release/examples/bench"; do
+            got=$($run | sed -n 's/^Nodes searched: *//p')
+            echo "$run: $got"
+            [ "$got" = "$expected" ] || status=1
+          done
+          exit $status
+
   epd-regression:
     name: EPD regression (bratko-kopec + wac at 100k nodes)
     runs-on: ubuntu-latest

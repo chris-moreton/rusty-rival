@@ -1,0 +1,15 @@
+[package]
+name = "rusty-rival-mobile"
+# Not a second engine version: `rusty_rival_mobile::ENGINE_VERSION` reports the
+# engine's own (the root package's) version. This number only ever names the
+# crate inside the workspace.
+version = "0.1.0"
+edition = "2021"
+description = "Rusty Rival embedded in an app: engine instances with no globals, no printing and no desktop dependencies"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# The engine with default features off: no Syzygy (shakmaty), no UCI layer,
+# no rustyline, no mimalloc (the app keeps its own allocator).
+rusty-rival = { path = "..", default-features = false }
