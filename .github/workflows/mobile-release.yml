@@ -196,8 +196,18 @@ jobs:
           cp docs/mobile/ios-integration.md "dist/$p-ios-integration.md"
           (cd android/examples && zip -qr "$GITHUB_WORKSPACE/dist/$p-examples.zip" .)
           (cd dist && sha256sum -- * > "$p-SHA256SUMS.txt")
+          # Each release's own notes: docs/mobile/release-notes/<X.Y.Z>.md, required
+          # for a tag. A dry run uses the newest file, to show what the next tag gets.
+          notes="docs/mobile/release-notes/$VERSION.md"
+          if [ "$VERSION" = 0.0.0-dryrun ]; then
+            notes=$(ls docs/mobile/release-notes/*.md | sort -V | tail -1)
+          fi
+          [ -f "$notes" ] || { echo "::error::no release notes at $notes"; exit 1; }
+          echo "release notes from $notes"
           {
             echo "Rival mobile library $VERSION, built from Rusty Rival engine $engine (commit $GITHUB_SHA)."
+            echo
+            cat "$notes"
             echo
             echo "- \`$p-android.aar\`: the Android library (arm64-v8a, armeabi-v7a, x86_64; minSdk 21). Guide: \`$p-android-integration.md\`; moving from the Java engine v41.0.0: \`$p-switching-from-java-engine.md\`."
             echo "- \`$p-swift-package.zip\`: the Swift package with its XCFramework, added as a local package (Xcode 16+). \`$p-ios-xcframework.zip\` is the XCFramework alone; its SwiftPM checksum is in the \`.swiftpm-checksum\` file. Guide: \`$p-ios-integration.md\`."

@@ -102,7 +102,7 @@ final class Measure {
                         wall / 1e6 / FENS.length, maxWall / 1e6, levelNodes / FENS.length));
             }
             engine.clearStrengthLimit();
-            both.line("peak_rss_after_levels_kb: " + peakRssKb() + " (levels follow the provisional Elo table)");
+            both.line("peak_rss_after_levels_kb: " + peakRssKb() + " (levels follow the final Elo table)");
         } finally {
             engine.close();
         }
