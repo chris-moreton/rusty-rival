@@ -313,7 +313,7 @@ pub fn wdl_permille(score: Score) -> (u32, u32, u32) {
 
 /// The ` wdl W D L` field of an info line: empty unless UCI_ShowWDL is on, so
 /// the line is byte-identical to the one without the option.
-fn wdl_field(search_state: &SearchState, score: Score) -> String {
+pub fn wdl_field(search_state: &SearchState, score: Score) -> String {
     if !search_state.show_wdl {
         return String::new();
     }
