@@ -25,7 +25,7 @@ enum Measure {
     /// Runs every measurement and returns the results; `progress` gets each line as it comes.
     static func run(progress: (String) -> Void) -> String {
         var out: [String] = []
-        let line = { (text: String) in
+        func line(_ text: String) {
             out.append(text)
             progress(text)
         }

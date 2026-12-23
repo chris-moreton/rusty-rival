@@ -36,8 +36,9 @@ jobs:
         working-directory: apple/RivalMeasure.swiftpm
         run: |
           xcodebuild -scheme RivalMeasure -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/measure" CODE_SIGNING_ALLOWED=NO build | tail -30
-          exit "${PIPESTATUS[0]}"
+            -derivedDataPath "$RUNNER_TEMP/measure" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/measure.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/measure.log" | sort -u; tail -5 "$RUNNER_TEMP/measure.log"; exit 1; }
+          grep -E "warning:|BUILD SUCCEEDED" "$RUNNER_TEMP/measure.log" | sort -u | tail -20
       - name: Swift tests on an iOS simulator
         working-directory: apple
         run: |
