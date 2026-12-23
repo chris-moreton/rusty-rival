@@ -50,17 +50,14 @@ final class Measure {
                 + ", cores " + Runtime.getRuntime().availableProcessors());
         both.line("peak_rss_before_kb: " + peakRssKb());
 
-        // Cold start: the first engine loads the native library (once per process).
+        // The first engine's construction, which also loads the native library
+        // (once per process). Not the app's own process start.
         long t0 = SystemClock.elapsedRealtimeNanos();
         RivalEngine engine = new RivalEngine();
         long cold = SystemClock.elapsedRealtimeNanos() - t0;
-        t0 = SystemClock.elapsedRealtimeNanos();
-        RivalEngine second = new RivalEngine();
-        long warm = SystemClock.elapsedRealtimeNanos() - t0;
-        second.close();
         both.line("engine: " + RivalEngine.engineVersion());
-        both.line(String.format(Locale.ROOT, "cold_start_ms: %.1f (first engine, loads the library)", cold / 1e6));
-        both.line(String.format(Locale.ROOT, "second_engine_ms: %.1f", warm / 1e6));
+        both.line(String.format(Locale.ROOT, "first_engine_construction_ms: %.1f (loads the native library)", cold / 1e6));
+        both.line("peak_rss_after_construction_kb: " + peakRssKb());
 
         try {
             // First search: full strength, 1 s, from the start position.
@@ -69,6 +66,8 @@ final class Measure {
             long firstWall = SystemClock.elapsedRealtimeNanos() - t0;
             both.line(String.format(Locale.ROOT, "first_search: wall %.0f ms, engine %d ms, depth %d, nodes %d, move %s",
                     firstWall / 1e6, first.getElapsedMillis(), first.getDepth(), first.getNodes(), first.getMove()));
+            // One engine, one search, no newGame yet: the memory one engine needs.
+            both.line("peak_rss_one_engine_kb: " + peakRssKb() + " (one engine after a full-strength search)");
 
             // Full strength: nodes per second over the position set.
             long nodes = 0;
@@ -82,6 +81,7 @@ final class Measure {
                         r.getNodes(), r.getElapsedMillis(), r.getMove()));
             }
             both.line(String.format(Locale.ROOT, "full_strength_nps: %d (%d nodes in %d ms)", nodes * 1000 / Math.max(1, millis), nodes, millis));
+            both.line("peak_rss_after_full_strength_kb: " + peakRssKb() + " (newGame builds a fresh search state each time)");
 
             // Levels: a level is a node budget, so its time per move is what the phone takes.
             for (int elo : LEVELS) {
@@ -102,11 +102,18 @@ final class Measure {
                         wall / 1e6 / FENS.length, maxWall / 1e6, levelNodes / FENS.length));
             }
             engine.clearStrengthLimit();
+            both.line("peak_rss_after_levels_kb: " + peakRssKb() + " (levels follow the provisional Elo table)");
         } finally {
             engine.close();
         }
 
-        both.line("peak_rss_kb: " + peakRssKb() + " (whole process, VmHWM)");
+        // A second engine's construction, last, so the peaks above are one engine's.
+        t0 = SystemClock.elapsedRealtimeNanos();
+        RivalEngine second = new RivalEngine();
+        long warm = SystemClock.elapsedRealtimeNanos() - t0;
+        second.close();
+        both.line(String.format(Locale.ROOT, "second_engine_construction_ms: %.1f", warm / 1e6));
+        both.line("peak_rss_kb: " + peakRssKb() + " (whole process, VmHWM, at the end)");
         both.line("native_heap_kb: " + Debug.getNativeHeapSize() / 1024);
         both.line(String.format(Locale.ROOT, "total_s: %.1f", (SystemClock.elapsedRealtime() - started) / 1000.0));
         both.line("done");

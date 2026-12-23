@@ -20,7 +20,9 @@ if ! [[ "$pid" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 for _ in $(seq 1 300); do
-    log="$("$adb" logcat -d -s RIVAL_MEASURE:* | grep -E "\( *$pid\)" | sed 's/^.*RIVAL_MEASURE[^:]*: //' || true)"
+    # This process's RIVAL_MEASURE lines, by the pid field of threadtime
+    # (date time pid tid level tag: message), which every Android version prints.
+    log="$("$adb" logcat -d -v threadtime -s RIVAL_MEASURE:* | tr -d '\r' | awk -v p="$pid" '$3 == p' | sed 's/^.*RIVAL_MEASURE[^:]*: //' || true)"
     if grep -q "^saved " <<<"$log"; then
         echo "$log"
         exit 0

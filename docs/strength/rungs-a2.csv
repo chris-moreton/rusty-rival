@@ -1,0 +1,12 @@
+# NET-2200 phase A2: rungs below rung 1, for UCI option Rival_LimitParams (nodes,temperature_cp,candidates,margin_cp).
+# All at the 300-node floor; the margin (how far below the best move a candidate may score) widens so the level can leave
+# pieces hanging. Rungs 1-3 are the phase A rungs (margin 300), included to place the new ones on the phase A scale.
+rung,nodes,temperature_cp,candidates,margin_cp
+a5,300,1000,32,5000
+a4,300,850,32,2000
+a3,300,650,28,1200
+a2,300,450,24,800
+a1,300,300,20,500
+1,300,300,16,300
+2,300,220,12,300
+3,400,160,10,300

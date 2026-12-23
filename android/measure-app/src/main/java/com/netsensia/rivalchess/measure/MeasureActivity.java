@@ -35,7 +35,8 @@ public final class MeasureActivity extends Activity {
         share.setText("Share results");
         text = new TextView(this);
         text.setTextIsSelectable(true);
-        text.setText("Tap Measure (well under a minute; keep the phone still and on power if you can), then Share results.\n");
+        text.setText("Tap Measure three times (each run well under a minute; phones slow down when warm), then Share results"
+                + " after each run. Keep the phone still and on power if you can.\n");
         ScrollView scroll = new ScrollView(this);
         scroll.addView(text);
         layout.addView(measure);

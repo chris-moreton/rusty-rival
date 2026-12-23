@@ -34,19 +34,19 @@ enum Measure {
         line("device: \(machine()), iOS \(UIDevice.current.systemVersion), cores \(ProcessInfo.processInfo.activeProcessorCount)")
         line("peak_footprint_before_kb: \(footprintKB().peak)")
         do {
+            // The first engine's construction (the library is linked into the
+            // app, so there is no library load as on Android). Not the app's start.
             var t0 = now()
             let engine = try RivalEngine()
             let cold = now() - t0
-            t0 = now()
-            _ = try RivalEngine()
-            let warm = now() - t0
             line("engine: \(RivalEngine.version)")
-            line("cold_start_ms: \(ms(cold)) (first engine)")
-            line("second_engine_ms: \(ms(warm))")
+            line("first_engine_construction_ms: \(ms(cold))")
+            line("peak_footprint_after_construction_kb: \(footprintKB().peak)")
 
             t0 = now()
             let first = try engine.startSearch(fen: fens[0], moveTimeMillis: fullStrengthMillis).wait()
             line("first_search: wall \(ms(now() - t0)) ms, engine \(first.elapsedMillis) ms, depth \(first.depth), nodes \(first.nodes), move \(first.move ?? "-")")
+            line("peak_footprint_one_engine_kb: \(footprintKB().peak) (one engine after a full-strength search)")
 
             var nodes: Int64 = 0
             var millis: Int64 = 0
@@ -58,6 +58,7 @@ enum Measure {
                 line("full_strength[\(i)]: depth \(r.depth), nodes \(r.nodes), \(r.elapsedMillis) ms, \(r.move ?? "-")")
             }
             line("full_strength_nps: \(nodes * 1000 / max(1, millis)) (\(nodes) nodes in \(millis) ms)")
+            line("peak_footprint_after_full_strength_kb: \(footprintKB().peak) (newGame builds a fresh search state each time)")
 
             for elo in levels {
                 try engine.newGame()
@@ -76,11 +77,17 @@ enum Measure {
                 line("level_\(elo): mean \(ms(wall / UInt64(fens.count))) ms, max \(ms(maxWall)) ms, mean nodes \(levelNodes / Int64(fens.count))")
             }
             try engine.clearStrengthLimit()
+            line("peak_footprint_after_levels_kb: \(footprintKB().peak) (levels follow the provisional Elo table)")
+
+            // A second engine's construction, last, so the peaks above are one engine's.
+            t0 = now()
+            _ = try RivalEngine()
+            line("second_engine_construction_ms: \(ms(now() - t0))")
         } catch {
             line("FAILED \(error)")
         }
         let memory = footprintKB()
-        line("peak_footprint_kb: \(memory.peak) (whole process)")
+        line("peak_footprint_kb: \(memory.peak) (whole process, at the end)")
         line("footprint_kb: \(memory.current)")
         line("total_s: \(String(format: "%.1f", Double(now() - started) / 1e9))")
         line("done")

@@ -6,6 +6,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 adb="${ANDROID_HOME:?}/platform-tools/adb"
 apk="$here/build/outputs/apk/release/minified-app-release.apk"
 "$adb" install -r "$apk"
+# A large log buffer, so the lines we look for are not pushed out by the
+# emulator's own chatter (the API 34 Google APIs image logs heavily).
+"$adb" logcat -G 16M > /dev/null 2>&1 || true
 run="run$(date +%s%N)"
 "$adb" shell am force-stop com.netsensia.rivalchess.r8check
 "$adb" shell am start -n com.netsensia.rivalchess.r8check/.CheckActivity -e run "$run"

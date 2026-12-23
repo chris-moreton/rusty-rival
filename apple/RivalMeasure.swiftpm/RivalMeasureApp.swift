@@ -10,7 +10,7 @@ struct RivalMeasureApp: App {
 }
 
 struct ContentView: View {
-    @State private var lines: [String] = ["Tap Measure (well under a minute; keep the phone still and on power if you can), then Share."]
+    @State private var lines: [String] = ["Tap Measure three times (each run well under a minute; phones slow down when warm), sharing the results after each run. Keep the phone still and on power if you can."]
     @State private var running = false
 
     var body: some View {
