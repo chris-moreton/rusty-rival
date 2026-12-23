@@ -30,6 +30,7 @@ pub mod nnue;
 pub mod perft;
 pub mod piece_square_tables;
 pub mod quiesce;
+pub mod rating;
 pub mod search;
 pub mod see;
 #[cfg(feature = "tablebase")]

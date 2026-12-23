@@ -1,0 +1,30 @@
+on: [push, pull_request]
+
+name: Licences
+
+# NET-2207: fail the build if a copyleft crate enters the dependency tree.
+# The policy and its only exceptions are in deny.toml.
+jobs:
+  cargo-deny-licences:
+    name: cargo-deny licences
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned to reviewed commits: actions/checkout v4.2.2 and
+      # EmbarkStudios/cargo-deny-action v2.1.5.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+        with:
+          command: check licenses
+          arguments: --workspace
+      # The mobile library alone: deny-mobile.toml has no exception for the
+      # desktop-only Syzygy crates, so they fail this check if they ever reach
+      # the mobile build.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+        with:
+          manifest-path: mobile/Cargo.toml
+          command: check licenses
+          arguments: --config deny-mobile.toml

@@ -1,0 +1,55 @@
+# cargo-deny licence policy (NET-2207).
+#
+# Every third-party crate must be under one of the permissive licences
+# allowed below. GPL is allowed only for the engine's own crates and for the
+# two crates the desktop UCI engine uses for Syzygy tablebases (`shakmaty`,
+# `shakmaty-syzygy`).
+#
+# The mobile library must not contain those two crates. It is checked
+# against deny-mobile.toml, which is this policy without the `shakmaty`
+# exceptions:
+#
+#   cargo deny --manifest-path <mobile crate>/Cargo.toml --config deny-mobile.toml check licenses
+#
+# (`--exclude shakmaty` would not do: it removes the crate from the graph
+# being checked instead of failing when it is there.)
+#
+# Run: cargo deny --workspace check licenses
+
+[graph]
+# Dev-dependencies are never shipped.
+exclude-dev = true
+# Optional dependencies too: a feature the mobile build turns on must not
+# bring in a copyleft crate unseen.
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+# The list is a policy, not an inventory: a licence nobody uses yet is fine.
+unused-allowed-license = "allow"
+# Permissive licences only. Never add GPL, LGPL, AGPL, MPL, EPL, CDDL,
+# OSL, EUPL or SSPL here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+exceptions = [
+    # The engine's own crates.
+    { crate = "rusty-rival", allow = ["GPL-3.0-or-later"] },
+    { crate = "epd-runner", allow = ["GPL-3.0-or-later"] },
+    { crate = "rusty-rival-mobile", allow = ["GPL-3.0-or-later"] },
+    # Desktop-only Syzygy tablebase support. Never in the mobile build.
+    { crate = "shakmaty", allow = ["GPL-3.0-or-later"] },
+    { crate = "shakmaty-syzygy", allow = ["GPL-3.0-or-later"] },
+]
+
+[licenses.private]
+ignore = false

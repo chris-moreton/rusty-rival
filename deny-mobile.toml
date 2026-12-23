@@ -1,0 +1,41 @@
+# cargo-deny licence policy for the mobile library (NET-2207): deny.toml
+# without the exceptions for the desktop-only Syzygy crates, so `shakmaty` or
+# `shakmaty-syzygy` in the mobile dependency tree fails the check.
+# Keep the rest in step with deny.toml.
+#
+#   cargo deny --manifest-path <mobile crate>/Cargo.toml --config deny-mobile.toml check licenses
+
+[graph]
+# Dev-dependencies are never shipped.
+exclude-dev = true
+# Optional dependencies too: a feature the mobile build turns on must not
+# bring in a copyleft crate unseen.
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+# The list is a policy, not an inventory: a licence nobody uses yet is fine.
+unused-allowed-license = "allow"
+# Permissive licences only. Never add GPL, LGPL, AGPL, MPL, EPL, CDDL,
+# OSL, EUPL or SSPL here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+exceptions = [
+    # The engine's own crates.
+    { crate = "rusty-rival", allow = ["GPL-3.0-or-later"] },
+    { crate = "epd-runner", allow = ["GPL-3.0-or-later"] },
+    { crate = "rusty-rival-mobile", allow = ["GPL-3.0-or-later"] },
+]
+
+[licenses.private]
+ignore = false

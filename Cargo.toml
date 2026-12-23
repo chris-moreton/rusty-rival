@@ -58,6 +58,8 @@ tb-delay = ["tablebase"]
 num-format = "0.4.4"
 either = { version = "1.9.0", optional = true }
 arrayvec = "0.7.4"
+# Player rating (src/rating.rs): fdlibm pow, so ratings match Java everywhere.
+libm = "0.2.16"
 # Desktop only (see [features])
 shakmaty = { version = "0.27", optional = true }
 shakmaty-syzygy = { version = "0.25", optional = true }

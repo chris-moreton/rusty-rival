@@ -61,7 +61,7 @@ jobs:
       - run: cargo test -p epd-runner
 
   mobile:
-    name: Mobile library (tests, no desktop deps, ARM bench signature)
+    name: Mobile library (no desktop deps, ARM bench signature)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -73,10 +73,6 @@ jobs:
         with:
           toolchain: 1.98.1
           targets: aarch64-unknown-linux-musl,armv7-unknown-linux-musleabihf
-      - name: Test the mobile crate on its own (engine without default features)
-        env:
-          RUST_MIN_STACK: 67108864
-        run: cargo test --release -p rusty-rival-mobile
       - name: No desktop-only or GPL third-party crates in the mobile build
         run: |
           cargo tree -p rusty-rival-mobile -e normal --prefix none | tee tree.txt

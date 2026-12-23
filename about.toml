@@ -1,0 +1,33 @@
+# cargo-about configuration (NET-2207): generates the third-party licence
+# notice to ship with the engine library.
+#
+#   cargo about generate --manifest-path <crate>/Cargo.toml about.hbs > THIRD-PARTY-NOTICES.txt
+#
+# Keep `accepted` in step with the `allow` list in deny.toml.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Only code that ends up in the built library needs a notice.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+ignore-transitive-dependencies = false
+# Skips crates marked `publish = false`.
+private = { ignore = true }
+
+# The engine's own crates are GPL-3.0-or-later. They are not third-party code,
+# so about.hbs leaves the GPL-3.0-or-later block out of the notice. deny.toml
+# stops any third-party crate under that licence from reaching the build.
+[rusty-rival]
+accepted = ["GPL-3.0-or-later"]
+
+[epd-runner]
+accepted = ["GPL-3.0-or-later"]
