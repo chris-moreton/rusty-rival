@@ -140,8 +140,8 @@ Three edges sit near an end of the band: 1400–1600 is 0.7 points below the top
 How often the 400 level loses material, counted on its own moves by Stockfish 18 at depth 12 ([`phase-d/phase_d.py`](phase-d/phase_d.py)). Moves are excluded when the position is already beyond ±1000 cp or has one legal move, and so are book moves. There is no pass mark: the figures are for Chris. They are compared with the Java engine's 400 level, measured the same way against an opponent about 200 points stronger.
 
 - **Stockfish:** the official Stockfish 18 release, `stockfish-ubuntu-x86-64-avx2` (binary SHA-256 `6b087694…b9f9`). Threads 1, Hash 64, MultiPV 1, depth 12, `ucinewgame` per position. Both engines' games were analysed with the same binary and settings.
-- **Rusty Rival 400 (shipped table):** e400 of phase C run 2's 400–600 edge, 400 games, PGN SHA-256 `d43c2a1d…`. Summary: [`phase-d/summary-phaseC2.txt`](phase-d/summary-phaseC2.txt).
-- **Java 400:** UCI_Elo 400 against 600 on the report-29 jar, 400 games (`java-400-verify29`).
+- **Rusty Rival 400 (shipped table):** e400 of phase C run 2's 400–600 edge, 400 games, PGN SHA-256 `d43c2a1d…`. Summary: [`phase-d/summary-phaseC2.txt`](phase-d/summary-phaseC2.txt). The per-move CSVs behind the summaries (Rusty runs 1 and 2, and Java) are not in the repository: they are in `~/.local/share/rival-handoffs/rust-mobile/net2200-phase-d/` on omarchy, and `phase_d.py analyse` regenerates them from the PGNs.
+- **Java 400:** UCI_Elo 400 against 600, 400 games (`java-400-verify29`), on the Java engine build from calibration report 29 (rivalchess-uci commit `b54c3e4`, the H64 weak-level grid). Its level table (`StrengthParameters.kt`) is unchanged in the v41.0.0 release, so these are the levels v41.0.0 shipped.
 
 | Moves losing | Rusty 400 | Java 400 |
 |---|---:|---:|
