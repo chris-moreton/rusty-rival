@@ -495,8 +495,10 @@ impl RivalEngine {
         // plainly another game gets a fresh base seed, so games without
         // new_game() do not all repeat the same choices. The same game is the
         // same start FEN and either line empty or the same first move: so
-        // takebacks, including a different move after one and a takeback of
-        // the first move, keep the seed (rival_app_reviewer, #148).
+        // takebacks keep the seed, including a different move after one. A
+        // takeback of the game's first move keeps it when the engine is White
+        // (the next line is empty); with the engine Black, a different first
+        // move after it counts as a new game (rival_app_reviewer, #148).
         let this_line: Vec<String> = moves.iter().map(|m| m.to_string()).collect();
         if let Some((last_fen, last_moves)) = &inner.last_line {
             let same_game = *last_fen == line.start_fen && (last_moves.is_empty() || this_line.is_empty() || last_moves[0] == this_line[0]);
@@ -811,8 +813,8 @@ mod tests {
         assert_eq!(e.game_seed(), 7);
         let run = |moves: &[&str]| e.start_search(START_FEN, moves, false, 25).unwrap().wait().unwrap();
         // One game: continuing, taking back, a different move after a
-        // takeback, a two-ply takeback and a takeback of the first move all
-        // keep the seed.
+        // takeback, a two-ply takeback and (engine White) a takeback of the
+        // first move to the empty line all keep the seed.
         run(&["e2e4"]);
         run(&["e2e4", "e7e5", "g1f3"]);
         run(&["e2e4", "e7e5"]);

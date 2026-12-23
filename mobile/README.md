@@ -110,5 +110,6 @@ Differences from Java:
   line's start position, like UCI's base seed after `ucinewgame` (UCI mixes it with the first position it searches; they agree when
   the engine moves first). `game_seed()` / `set_game_seed()` read and set it, to replay a game. Call
   `new_game()` for each game; as a safety net, a search with a different start FEN or a different first move from the previous search's
-  also gets a fresh seed (takebacks keep it). The level also decides book use, as in Java.
+  also gets a fresh seed (takebacks keep it, except a different first move after taking back the first, with
+  the engine Black). The level also decides book use, as in Java.
 

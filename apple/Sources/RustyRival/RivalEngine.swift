@@ -242,7 +242,8 @@ public final class RivalEngine: @unchecked Sendable {
     /// the book settings. Call it for each game: a level's seeded choices come
     /// from the game seed. (As a safety net, a search with a different start
     /// FEN, or a different first move from the previous search's, also gets a
-    /// new seed; takebacks keep it.)
+    /// new seed. Takebacks keep it, except that with the engine Black a
+    /// different first move after taking back the first counts as a new game.)
     public func newGame() throws {
         try checked { rr_engine_new_game(handle, $0) }
     }
