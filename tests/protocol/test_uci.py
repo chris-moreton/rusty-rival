@@ -9,8 +9,7 @@ Usage: python3 tests/protocol/test_uci.py target/release/rusty-rival
 Requires python-chess (`pip install chess==2.0.0`).
 
 Sections still to come, as the work that adds them lands (see the NET-2203 audit):
-  - WDL output with UCI_ShowWDL; `bestmove (none)` with no legal move; `searchmoves` with no legal move;
-    `go ponder depth N` waiting for ponderhit/stop; a Chess960 castling right with no rook rejected.
+  - WDL output with UCI_ShowWDL; `go ponder depth N` waiting for ponderhit/stop; a Chess960 castling right with no rook rejected.
   - Exact `go nodes N` (node-limit precision).
   - OwnBook / BookFile / UCI_AnalyseMode (NET-2201 part 2) and UCI_LimitStrength / UCI_Elo (NET-2200).
 """
@@ -261,6 +260,22 @@ def chess960(d):
     d.finish({"e1g1"})
 
 
+def no_legal_move(d):
+    """`bestmove (none)` only when the root has no legal move; a searchmoves list with no legal move is
+    ignored, so a position with a move always gets one (both used to answer `bestmove h1h1`)."""
+    for fen in ("7k/6Q1/5K2/8/8/8/8/8 b - - 0 1", "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"):
+        d.pos(fen)
+        d.send("go depth 2")
+        assert d.until("bestmove ")[-1] == "bestmove (none)"
+        assert not any(chess.Board(fen).legal_moves)
+    d.pos()
+    d.send("go depth 2 searchmoves a1a8")
+    lines = d.finish()
+    assert any(x.startswith("info string searchmoves") for x in lines)
+    d.send("go depth 2 searchmoves a1a8 h2h3")
+    d.finish({"h2h3"})
+
+
 def perft(d):
     """Every row of perft.txt (copied from the Java engine's ci/perft.txt)."""
     for row in PERFT_FILE.read_text().splitlines():
@@ -277,7 +292,7 @@ def perft(d):
     d.option("UCI_Chess960", "false")
 
 
-SECTIONS = [handshake, searches, multipv, mates, pondering, move_overhead, bounds, chess960, perft]
+SECTIONS = [handshake, searches, multipv, mates, no_legal_move, pondering, move_overhead, bounds, chess960, perft]
 
 
 def main():
