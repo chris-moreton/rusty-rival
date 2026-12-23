@@ -114,10 +114,8 @@ pub(crate) fn checked_fen(fen: &str, chess960: bool) -> Result<String, EngineErr
                 return invalid_fen("a castling right without its king and rook");
             }
         }
-    } else if f[2] != "-" && (f[2].len() > 4 || !f[2].chars().all(|c| matches!(c, 'K' | 'Q' | 'k' | 'q' | 'A'..='H' | 'a'..='h'))) {
-        // Java leaves Chess960 rights to its board parser; the Rust parser
-        // reads this shape (X-FEN or Shredder-FEN) and nothing else.
-        return invalid_fen("bad castling rights");
+    } else if f[2] != "-" {
+        check_chess960_castling(f[2], &diagram)?;
     }
     if f[3] != "-" {
         let ep = f[3].as_bytes();
@@ -132,15 +130,54 @@ pub(crate) fn checked_fen(fen: &str, chess960: bool) -> Result<String, EngineErr
         }
     }
     if f.len() == 6 {
-        let halfmove_ok = matches!(f[4].parse::<u32>(), Ok(n) if n <= 10_000);
-        let fullmove_ok = matches!(f[5].parse::<u32>(), Ok(n) if (1..=1_000_000).contains(&n));
-        if !halfmove_ok || !fullmove_ok {
-            return invalid_fen("bad move counters");
+        // Parsed as Java's toInt does (a sign is allowed, so `-0` is 0) and
+        // written back as plain numbers for the board reader.
+        let halfmove = f[4].parse::<i64>().ok().filter(|n| (0..=10_000).contains(n));
+        let fullmove = f[5].parse::<i64>().ok().filter(|n| (1..=1_000_000).contains(n));
+        match (halfmove, fullmove) {
+            (Some(h), Some(n)) => Ok(format!("{} {} {} {} {} {}", f[0], f[1], f[2], f[3], h, n)),
+            _ => invalid_fen("bad move counters"),
         }
-        Ok(f.join(" "))
     } else {
         Ok(format!("{} 0 1", f.join(" ")))
     }
+}
+
+/// Chess960 castling rights, as the Java board parser accepts them: each
+/// right names a rook of its colour on the back rank, beside a king on that
+/// rank, and each side of each king has at most one right. `K`/`Q` (X-FEN)
+/// name the outermost rook on the king's or queen's side; a file letter
+/// (Shredder-FEN, `A`-`H`) names the rook on that file.
+fn check_chess960_castling(field: &str, diagram: &[Vec<char>]) -> Result<(), EngineError> {
+    if field.is_empty() || field.len() > 4 {
+        return invalid_fen("bad castling rights");
+    }
+    // [colour][king side, queen side]
+    let mut seen = [[false; 2]; 2];
+    for right in field.chars() {
+        let white = right.is_ascii_uppercase();
+        let row = &diagram[if white { 7 } else { 0 }];
+        let (king, rook) = if white { ('K', 'R') } else { ('k', 'r') };
+        let Some(king_file) = row.iter().position(|&c| c == king) else {
+            return invalid_fen("a castling right without its king on the back rank");
+        };
+        let rook_file = match right.to_ascii_lowercase() {
+            'k' => (king_file + 1..8).rev().find(|&f| row[f] == rook),
+            'q' => (0..king_file).find(|&f| row[f] == rook),
+            letter @ 'a'..='h' => Some((letter as u8 - b'a') as usize).filter(|&f| row[f] == rook && f != king_file),
+            _ => return invalid_fen("bad castling rights"),
+        };
+        let Some(rook_file) = rook_file else {
+            return invalid_fen("a castling right without its rook");
+        };
+        let side = usize::from(rook_file < king_file);
+        let colour = usize::from(!white);
+        if seen[colour][side] {
+            return invalid_fen("two castling rights for one side");
+        }
+        seen[colour][side] = true;
+    }
+    Ok(())
 }
 
 /// `K?Q?k?q?`, not empty.

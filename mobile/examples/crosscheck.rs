@@ -33,7 +33,7 @@ const STARTS: [(&str, bool); 12] = [
 ];
 
 /// Lines that test one rule each, valid and invalid.
-const FIXED: [&str; 34] = [
+const FIXED: [&str; 52] = [
     // Repetition: a knight shuffle, twice and three times; broken by a pawn move.
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|0|g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8",
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|0|g1f3 g8f6 f3g1 f6g8",
@@ -61,6 +61,27 @@ const FIXED: [&str; 34] = [
     "7k/P7/8/8/8/8/8/4K3 w - - 0 1|0|a7a8n",
     // Black to move first: the full-move number.
     "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1|0|e7e5 g1f3",
+    // Chess960 castling rights must name a rook beside a king on the back
+    // rank, one per side (rival_app_reviewer's cases on #132, and more).
+    "4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1|1|",
+    "4k3/8/8/8/8/8/8/4K3 w HAha - 0 1|1|",
+    "4k3/8/8/8/8/8/8/4K2R w A - 0 1|1|",
+    "4k3/8/8/8/8/8/8/R3K2R w B - 0 1|1|",
+    "bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w Gg - 2 9|1|",
+    "r3k2r/8/8/8/8/8/8/R3K2R w KK - 0 1|1|",
+    "r3k2r/8/8/8/8/8/8/R3K2R w HK - 0 1|1|",
+    "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1|1|",
+    "r3k2r/8/8/8/8/8/8/1R2K2R w KQkq - 0 1|1|",
+    "r3k2r/8/8/8/8/8/8/1R2K2R w HBha - 0 1|1|",
+    "4k3/8/8/8/8/8/8/4KRR1 w K - 0 1|1|",
+    "4k3/8/8/8/8/8/8/4KRR1 w F - 0 1|1|",
+    "4k3/8/8/8/8/8/8/RK5R w AH - 0 1|1|",
+    "4k3/8/8/8/8/8/4K3/R6R w HA - 0 1|1|",
+    "rkrbqnnb/pppppppp/8/8/8/8/PPPPPPPP/RKRBQNNB w CAca - 0 1|1|",
+    // Move counters as Java reads them: a sign is allowed.
+    "4k3/8/8/8/8/8/8/4K3 w - - -0 1|0|",
+    "4k3/8/8/8/8/8/8/4K3 w - - +3 5|0|",
+    "4k3/8/8/8/8/8/8/4K3 w - - -1 1|0|",
     // Rejected: bad FENs and moves.
     "not a fen|0|",
     "8/8/8/8/8/8/8/8 w - - 0 1|0|",
