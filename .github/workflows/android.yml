@@ -32,6 +32,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # Caches Gradle's downloads between runs (fewer Maven Central requests,
+      # which have failed CI with HTTP 429). Pinned: gradle/actions v6.5.0.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
       - name: Tools (cargo-ndk, NDK r28c)
         run: |
           cargo install cargo-ndk --version 4.1.2 --locked

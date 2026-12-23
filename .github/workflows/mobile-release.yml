@@ -1,0 +1,147 @@
+name: Mobile release
+
+# NET-2206: a `mobile-v*` tag publishes the mobile libraries as a GitHub
+# release:
+#   - the Android AAR;
+#   - the iOS XCFramework (zip) and a vendorable Swift package (zip);
+#   - SHA-256 sums, the integration guides, the examples and release notes.
+#
+# Desktop releases use `vX.Y.Z` tags and release.yml; this workflow never runs
+# for them. The website and the Lichess bot follow GitHub's "latest" release,
+# so a mobile release is never marked latest. Only rival_app pushes mobile
+# tags.
+#
+# On a pull request that changes this file, or when started by hand, it runs as
+# a dry run: everything is built and uploaded as workflow artifacts, and no
+# release is created.
+on:
+  push:
+    tags:
+      - 'mobile-v*'
+  pull_request:
+    paths:
+      - '.github/workflows/mobile-release.yml'
+  workflow_dispatch:
+
+jobs:
+  android:
+    name: Android AAR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Pinned as in android.yml; gradle/actions/setup-gradle v6.5.0 and
+      # actions/download-artifact v4.3.0 below.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+      - name: Tools (cargo-ndk, NDK r28c)
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+      - name: Build the AAR (arm64-v8a, armeabi-v7a, x86_64)
+        working-directory: android
+        run: ./gradlew --no-daemon :rival:assembleRelease
+      - name: Name it
+        run: |
+          mkdir -p out
+          cp android/rival/build/outputs/aar/rival-release.aar "out/rusty-rival-android-${GITHUB_REF_NAME//\//-}.aar"
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android
+          path: out/
+
+  apple:
+    name: iOS XCFramework and Swift package
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build the XCFramework
+        run: apple/build-xcframework.sh
+      - name: Swift tests on macOS (the release is what was tested)
+        working-directory: apple
+        run: swift test
+      - name: Zip the XCFramework and a vendorable Swift package
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          mkdir -p out
+          (cd apple && zip -qry "../out/RustyRivalFFI-$tag.xcframework.zip" RustyRivalFFI.xcframework)
+          # The package an app adds as a local package: sources, the
+          # XCFramework and Package.swift (path binary target), no tests.
+          pkg="$(mktemp -d)/RustyRival"
+          mkdir -p "$pkg"
+          cp -R apple/Sources apple/RustyRivalFFI.xcframework apple/README.md "$pkg/"
+          sed '/testTarget/d' apple/Package.swift > "$pkg/Package.swift"
+          (cd "$(dirname "$pkg")" && zip -qry "$GITHUB_WORKSPACE/out/RustyRival-swift-package-$tag.zip" RustyRival)
+          (cd out && swift package compute-checksum "RustyRivalFFI-$tag.xcframework.zip" > "RustyRivalFFI-$tag.xcframework.zip.swiftpm-checksum")
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: apple
+          path: out/
+
+  publish:
+    name: Publish (tag) or list (dry run)
+    needs: [android, apple]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Guides, examples, sums and release notes
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          engine=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+          cp docs/mobile/android-integration.md docs/mobile/ios-integration.md dist/
+          (cd android/examples && zip -qr "$GITHUB_WORKSPACE/dist/rusty-rival-examples-$tag.zip" .)
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          {
+            echo "Rusty Rival mobile libraries **$tag**, engine **$engine** (commit $GITHUB_SHA)."
+            echo
+            echo "- \`rusty-rival-android-$tag.aar\`: the Android library (Java API of the Java engine's RivalEngine, PolyglotBook, PlayerRating; arm64-v8a, armeabi-v7a, x86_64; minSdk 21). Guide: \`android-integration.md\`."
+            echo "- \`RustyRival-swift-package-$tag.zip\`: the Swift package with its XCFramework, to add as a local package (Xcode 16+). \`RustyRivalFFI-$tag.xcframework.zip\` is the XCFramework alone; its SwiftPM checksum is in the \`.swiftpm-checksum\` file. Guide: \`ios-integration.md\`."
+            echo "- \`rusty-rival-examples-$tag.zip\`: the Java examples. \`SHA256SUMS\`: checksums of every file."
+            echo
+            echo "This is not an engine release: desktop releases are the \`vX.Y.Z\` tags."
+          } > release-notes.md
+          ls -l dist
+          cat release-notes.md
+      - name: Create the release (tag pushes only, never marked latest)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mobile-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Mobile $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            --latest=false \
+            --verify-tag
+      - name: Dry run
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/mobile-v')) }}
+        run: echo "Dry run: no release created. The files above are in the workflow's artifacts."
