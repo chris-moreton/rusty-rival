@@ -474,6 +474,11 @@ pub struct SearchHandle {
     pub pondering: Arc<AtomicBool>,
     pub ponder_soft_ms: Arc<AtomicU64>,
     pub ponder_hard_ms: Arc<AtomicU64>,
+    /// Set by `ponderhit` and by `stop_and_wait` (stop, a new go, ucinewgame,
+    /// quit). A clockless ponder search that finishes early holds its
+    /// bestmove until then (NET-2203). Only that waiting thread reads it: the
+    /// search never does, so it cannot change how any search runs.
+    pub ponder_released: Arc<AtomicBool>,
     pub handles: Vec<JoinHandle<Option<WorkerResult>>>,
 }
 
@@ -489,6 +494,7 @@ impl SearchHandle {
     /// count. Taking `master` here means a join site cannot forget the
     /// write-back, because there is no way to join without one.
     pub fn stop_and_wait(self, master: &mut SearchState) {
+        self.ponder_released.store(true, Ordering::Relaxed);
         set_stop(&self.stop, true);
         for handle in self.handles {
             let buffers = match handle.join() {
@@ -643,6 +649,8 @@ pub struct SearchState {
     /// Temporarily advanced while searching below a synthetic null move.
     pub(crate) repetition_history_start: usize,
     pub multi_pv: u8,
+    /// UCI_ShowWDL: add `wdl W D L` to scored info lines (NET-2203).
+    pub show_wdl: bool,
     pub contempt: Score,
     pub ignore_root_move: Move,
     pub search_moves: Option<Vec<Move>>,
@@ -890,6 +898,7 @@ impl SearchState {
             history: self.history.clone(),
             repetition_history_start: self.repetition_history_start,
             multi_pv: self.multi_pv,
+            show_wdl: self.show_wdl,
             contempt: self.contempt,
             ignore_root_move: self.ignore_root_move,
             search_moves: self.search_moves.clone(),
@@ -1081,6 +1090,7 @@ fn search_state_with_hash_table(hash_table: SharedHashTable) -> SearchState {
         history: vec![],
         repetition_history_start: 0,
         multi_pv: 1,
+        show_wdl: false,
         contempt: 0,
         ignore_root_move: 0,
         search_moves: None,

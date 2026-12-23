@@ -692,6 +692,7 @@ fn cmd_go(
     let stop_reason = Arc::new(AtomicU8::new(StopReason::None as u8));
     let shared_nodes = Arc::new(AtomicU64::new(0));
     let pondering = Arc::new(AtomicBool::new(is_ponder));
+    let ponder_released = Arc::new(AtomicBool::new(false));
     let ponder_soft_ms = Arc::new(AtomicU64::new(ponder_soft));
     let ponder_hard_ms = Arc::new(AtomicU64::new(ponder_hard));
 
@@ -772,6 +773,13 @@ fn cmd_go(
 
         let thread_fallback = fallback_move.clone();
         let chess960 = uci_state.chess960;
+        // UCI: while pondering, bestmove waits for ponderhit or stop. A ponder
+        // search with a clock runs until ponderhit installs its budget, so only
+        // a clockless one (depth, nodes, movetime) can finish first; its
+        // thread 0 then holds the bestmove back (NET-2203). The clock path is
+        // deliberately left exactly as it was.
+        let ponder_waits = is_ponder && !(parts.contains(&"wtime") || parts.contains(&"btime"));
+        let thread_ponder_released = ponder_released.clone();
 
         let handle = thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
@@ -788,6 +796,12 @@ fn cmd_go(
                 if thread_id == 0 {
                     match result {
                         Ok((mv, ss)) => {
+                            if ponder_waits {
+                                // Not the stop flag: a node limit sets that too.
+                                while !thread_ponder_released.load(Ordering::Relaxed) {
+                                    thread::sleep(Duration::from_millis(1));
+                                }
+                            }
                             println!("{}", format_bestmove(mv, &ss));
                             // Hand thread 0's learned tables back so the join
                             // site can move them into the master (NET-372).
@@ -819,6 +833,7 @@ fn cmd_go(
         pondering,
         ponder_soft_ms,
         ponder_hard_ms,
+        ponder_released,
         handles,
     });
 
@@ -848,11 +863,13 @@ fn parse_searchmoves(line: &str, position: &Position) -> Option<Vec<Move>> {
             "infinite",
         ];
 
+        let mut listed = 0;
         for token in after_keyword.split_whitespace() {
             // Stop if we hit another keyword
             if keywords.contains(&token) {
                 break;
             }
+            listed += 1;
             // Only legal moves count: an illegal one would leave the root
             // with nothing to search and the engine with no move to play.
             if !is_legal_move(position, token) {
@@ -866,8 +883,16 @@ fn parse_searchmoves(line: &str, position: &Position) -> Option<Vec<Move>> {
 
         if moves.is_empty() {
             // Nothing legal in the list: search every move rather than
-            // return no move from a position that has one.
-            println!("info string searchmoves: no legal move in the list, searching all moves");
+            // return no move from a position that has one. Say so only when
+            // something was listed and the position has a move to search.
+            let has_legal_move = generate_moves(position).into_iter().any(|m| {
+                let mut after = *position;
+                make_move(position, m, &mut after);
+                !is_check(&after, position.mover)
+            });
+            if listed > 0 && has_legal_move {
+                println!("info string searchmoves: no legal move in the list, searching all moves");
+            }
             None
         } else {
             Some(moves)
@@ -890,6 +915,7 @@ fn cmd_stop(search_state: &mut SearchState, search_handle: &mut Option<SearchHan
 fn cmd_ponderhit(search_handle: &mut Option<SearchHandle>) -> Either<String, Option<String>> {
     if let Some(ref handle) = search_handle {
         handle.pondering.store(false, Ordering::Relaxed);
+        handle.ponder_released.store(true, Ordering::Relaxed);
     }
     Right(None)
 }
@@ -1150,7 +1176,12 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                 }
                 Right(None)
             }
-            "uci_showwdl" => Right(None),
+            "uci_showwdl" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    search_state.show_wdl = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
             // Notation only: castling is printed and read as king-takes-rook.
             // Legality never depends on it - a Chess960 FEN castles correctly
             // either way - and a castle whose king moves under two squares is
