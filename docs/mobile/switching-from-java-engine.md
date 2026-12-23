@@ -114,8 +114,10 @@ and the enums' `getEntries()` are gone.
 
   It frees the native engine at once. Closing twice does nothing; any other engine call after it throws
   `IllegalStateException`. A search still running when you close completes with the best move so far
-  (`MOVE`), so `stop()` it first if you want `STOPPED`. An engine you never close is freed when it is
-  garbage-collected, but don't rely on that.
+  (`MOVE`), so `stop()` it first if you want `STOPPED`. If that search has a `SearchCallback`, the callback
+  still runs once, on the engine's worker thread, after `close()`: ignore a result that arrives once the
+  screen or owner is gone (for example, check a `destroyed` flag before touching the UI). An engine you
+  never close is freed when it is garbage-collected, but don't rely on that.
 - **`PolyglotBook.close()`** frees a book you loaded yourself. Engines already using it keep their own
   reference, so closing it never breaks a running game. `loadDefault()`'s shared book ignores `close()`.
 
