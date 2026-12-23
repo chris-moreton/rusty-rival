@@ -18,10 +18,12 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 common=(-O -target arm64-apple-ios15.0 -sdk "$sdk" -Xlinker -dead_strip)
 
+# Top-level code is allowed only in main.swift when a module has several files.
+cp "$here/with-engine.swift" "$out/main.swift"
 xcrun swiftc "${common[@]}" -module-name WithoutEngine "$here/without-engine.swift" -o "$out/without"
 xcrun swiftc "${common[@]}" -module-name WithEngine \
     -Xcc -fmodule-map-file="$repo/ffi/include/module.modulemap" -I "$repo/ffi/include" \
-    "$repo"/apple/Sources/RustyRival/*.swift "$here/with-engine.swift" \
+    "$repo"/apple/Sources/RustyRival/*.swift "$out/main.swift" \
     -L "$lib" -lrusty_rival_ffi -o "$out/with"
 for b in with without; do
     xcrun strip "$out/$b"
