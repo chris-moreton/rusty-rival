@@ -34,6 +34,16 @@ search, a stop, a callback, the book, a refused FEN and a rating. It passes only
 keep everything the native library calls through JNI. With the rules removed it fails with a
 `NoSuchMethodError` for `RivalEngine$Job.complete`.
 
+`aar-consumer/` is a separate Gradle build that takes the AAR **file** with `implementation(files(...))`,
+as an app does, at compileSdk 34. Its code is minified-app's, so the same check runs on it:
+
+```sh
+./gradlew :rival:assembleRelease
+cp rival/build/outputs/aar/rival-release.aar aar-consumer/libs/rival-mobile-android.aar
+./gradlew -p aar-consumer assembleRelease
+minified-app/run-check.sh aar-consumer/build/outputs/apk/release/aar-consumer-release.apk
+```
+
 `check-host.sh` runs `examples/RivalAppExample.java`, the Java engine's worked example, unchanged.
 
 ## Differences from the Java engine

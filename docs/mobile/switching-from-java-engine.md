@@ -1,7 +1,7 @@
 # Switching the Android app from the Java engine (v41.0.0) to Rusty Rival
 
 This is the short version, for moving an app that uses the Java engine (`rivalchess-uci` v41.0.0, the
-`rival.jar` / `rivalchess-41.0.0.jar`) onto the Rusty Rival Android library. The full guide is
+`rivalchess-v41.0.0.jar`) onto the Rusty Rival Android library. The full guide is
 [android-integration.md](android-integration.md); this page lists what you need to do and every difference
 you will see.
 
@@ -21,8 +21,9 @@ release by its title or tag. From it, take:
 | File | What it is |
 |---|---|
 | `rival-mobile-X.Y.Z-android.aar` | the library: Java classes plus the native engine for `arm64-v8a`, `armeabi-v7a` and `x86_64` |
-| `rival-mobile-X.Y.Z-SHA256SUMS.txt` | checksums; check with `sha256sum -c --ignore-missing rival-mobile-X.Y.Z-SHA256SUMS.txt` |
-| `rival-mobile-X.Y.Z-examples.zip` | `RivalAppExample.java`, the Java engine's worked example, unchanged; it runs against the AAR |
+| `rival-mobile-X.Y.Z-SHA256SUMS.txt` | checksums: `sha256sum -c --ignore-missing rival-mobile-X.Y.Z-SHA256SUMS.txt` (macOS: `shasum -a 256 -c --ignore-missing …`) |
+| `rival-mobile-X.Y.Z-examples.zip` | `RivalAppExample.java`, the Java engine's worked example (unchanged apart from comments), and `LongGameCheck.java`; both run against the AAR |
+| `rival-mobile-X.Y.Z-switching-from-java-engine.md` | this guide |
 | `rival-mobile-X.Y.Z-android-integration.md` | the full guide |
 | `rival-mobile-X.Y.Z-LICENSE.txt`, `…-third-party-notices-android.txt` | the licence and notices (also inside the AAR) |
 
@@ -41,11 +42,14 @@ release by its title or tag. From it, take:
 
 3. **minSdk 21** (Android 5.0) or higher. The AAR's manifest declares it, so a lower app minSdk fails the
    manifest merge.
-4. **compileSdk 21 or higher.** The classes are Java 8 bytecode and use only `java.*` APIs: no Kotlin, no
-   AndroidX, no desugaring needed. (The v41 jar was Java 17 bytecode with the Kotlin standard library inside
-   it; none of that is needed now.) We build and test with Android Gradle Plugin 9.5 and Gradle 9.9; an
-   older plugin that can build a minSdk 21 app should also do, but we have not tested one.
-5. **ABIs.** If the app sets `ndk { abiFilters ... }`, include `arm64-v8a` and `armeabi-v7a` for phones,
+4. **compileSdk 21 or higher.** The classes are Java 8 bytecode, like v41's, and use only `java.*` APIs:
+   no Kotlin, no AndroidX, no desugaring needed. (The v41 jar also carried the Kotlin standard library
+   inside it; that is gone.)
+5. **Android Gradle Plugin: tested with AGP 9.5.3 and Gradle 9.9.4 only.** CI builds a separate app that
+   takes the AAR file exactly as above, `implementation(files(...))`, at compileSdk 34 with R8 on, and runs
+   it on API 21 and 34 emulators; the release workflow builds it again from the published AAR file. Older plugins are untested: below AGP 3.0 there is no
+   `implementation` and no Java 8 class-file support, so an app on an old plugin needs upgrading first.
+6. **ABIs.** If the app sets `ndk { abiFilters ... }`, include `arm64-v8a` and `armeabi-v7a` for phones,
    and `x86_64` for emulators. There is no 32-bit `x86` library, so use an x86_64 emulator image. An App
    Bundle (or ABI splits) delivers one ABI's library to each device.
 
@@ -63,7 +67,8 @@ opening book are inside the native library, so there are no assets or Java resou
 ## 4. The API, call by call
 
 Java source that used v41 compiles unchanged. Code compiled against the old jar must be recompiled:
-Kotlin-only members (`RivalEngine.Companion`, `PlayerRating.INSTANCE`) are gone.
+Kotlin-only members such as `RivalEngine.Companion`, `PolyglotBook.Companion`, `PlayerRating.INSTANCE`
+and the enums' `getEntries()` are gone.
 
 | Java engine v41.0.0 | Rusty Rival AAR |
 |---|---|
@@ -86,7 +91,7 @@ Kotlin-only members (`RivalEngine.Companion`, `PlayerRating.INSTANCE`) are gone.
 **Things to add to the app**
 
 - **`engine.close()`** frees the native engine at once. Call it when the screen or controller that owns the
-  engine is disposed. Closing twice does nothing; any other call after it throws `IllegalStateException`. A
+  engine is disposed. Closing twice does nothing; any other engine call after it throws `IllegalStateException`. A
   search still running when you close completes with the best move so far (`MOVE`), so `stop()` it first
   if you want `STOPPED`. An engine you never close is freed when it is garbage-collected, but don't rely on
   that.
@@ -105,6 +110,9 @@ Kotlin-only members (`RivalEngine.Companion`, `PlayerRating.INSTANCE`) are gone.
 - **Memory.** Each engine has a 16 MiB hash (v41: 8 MiB), the size the levels are calibrated at. It is
   native memory, not Java heap, so look at "Native" in the Android Studio memory profiler, not "Java". On
   an API 21 emulator, one engine added about 25 MB to the process's peak. Measure on a real phone.
+- **App size.** The v41 jar is 4.0 MB. The AAR adds about 1.2 MB to the download and about 7.5 MB
+  installed, per ABI (the installed figure is for an app with minSdk below 23, where the library is stored
+  compressed in the APK and also extracted on install).
 - **Score.** For a `MOVE` result, `getScore()` is now present whenever the search completed at least one
   iteration, including when its time ran out part-way through an iteration; v41 returned null then. It is
   still null for a `STOPPED` result and for a book move, so treat it as optional.
@@ -113,14 +121,17 @@ Kotlin-only members (`RivalEngine.Companion`, `PlayerRating.INSTANCE`) are gone.
   The moves the engine returns are written exactly as in v41.
 - **Error messages.** Descriptive (`Illegal move at ply 5: a1a8`) where v41 often said
   `Failed requirement.` The exception types are the same, so match on the type, not the text.
-- **New-game safety net.** As in v41, a level's random choices come from a game seed that `newGame()`
-  draws, so games without `newGame()` repeat. New: a search whose start FEN or first move differs from the
-  previous search's also gets a new seed (section 6).
+- **Levels now vary from game to game.** v41 at a level played the same move in the same position in
+  every game, with or without `newGame()`: its move-error seed was a constant. Now a level's choices come
+  from a game seed that `newGame()` draws, so games differ. Without `newGame()` per game this engine
+  repeats too. A search whose start FEN or first move differs from the previous search's also gets a new
+  seed, as a safety net (section 6).
 
 **The same as v41**
 
-These were cross-checked against the v41 jar: 26,980 lines from 3,000 random games, plus Chess960 and
-castling-rights edge cases.
+These were cross-checked against the v41 jar. The fixture CI checks is 1,084 lines
+(`mobile/tests/crosscheck.rs`), including Chess960 and castling-rights edge cases. A larger local run of
+26,980 lines from 3,000 random games also matched.
 
 - the FENs `inspectPosition` returns;
 - the legal-move lists;
@@ -129,8 +140,8 @@ castling-rights edge cases.
 
 **Also unchanged:**
 
-- the threading model: one search at a time, its own worker thread per search, and every other call
-  throws `IllegalStateException` while a search runs;
+- the threading model: one search at a time, on its own worker thread. While it runs, every other engine
+  call except `close()` throws `IllegalStateException`; the `Request`'s own methods work as usual;
 - the move-time range (25 ms to one hour) and its safety margin;
 - the opening book file, byte for byte;
 - the book rules;
@@ -140,7 +151,7 @@ castling-rights edge cases.
 
 Call `engine.newGame()` once at the start of every game, after any previous request has finished. It clears
 the search tables and draws the new game's seed, and it keeps the level and book settings. Without it, a
-level makes the same choices game after game.
+level makes the same choices game after game, as every v41 game did.
 
 As a safety net, a search is also treated as a new game if its start FEN differs from the previous
 search's, or its first move does. Takebacks keep the seed, with one exception: with the engine Black, taking
@@ -178,7 +189,7 @@ engine.close();                                        // when the owner is disp
 1. Build the app's release variant (minified) and play a game at full strength and at a level, with the book
    on.
 2. Run `RivalAppExample.java` from the examples zip if you want a known-good reference for every call.
-3. Watch the log for `UnsatisfiedLinkError`. It means the device's ABI was filtered out (section 2, step 5) or the
+3. Watch the log for `UnsatisfiedLinkError`. It means the device's ABI was filtered out (section 2, step 6) or the
    native library was stripped (section 3).
 
 Questions go to Chris.
