@@ -86,6 +86,6 @@ git tag v020-my-feature
 
 Copyright (C) 2021-2026 Chris Moreton.
 
-Rusty Rival is free software, released under the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE) for the full text.
+Rusty Rival is free software, licensed under the GNU General Public License, version 3 or (at your option) any later version; see `LICENSE`. The copyright holder, Chris Moreton, also licenses Rusty Rival on other terms for use in the Rival Chess apps. Those terms do not change the licence of this repository: anyone may use, modify and distribute the code here under the GPL.
 
 The engine links the GPL-3.0-or-later crates [shakmaty](https://crates.io/crates/shakmaty) and [shakmaty-syzygy](https://crates.io/crates/shakmaty-syzygy) for Syzygy tablebase probing, so binaries built from this repository must be distributed under the same terms. The `LICENSE` file is attached to every GitHub release alongside the binaries.
