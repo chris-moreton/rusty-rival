@@ -273,6 +273,15 @@ impl Drop for Publisher {
 #[cfg(test)]
 static PANIC_IN_NEXT_WORKER: AtomicBool = AtomicBool::new(false);
 
+/// Makes the next worker wait this long before it publishes, to test that a
+/// stop always wins over a result not yet published.
+#[cfg(test)]
+static DELAY_NEXT_WORKER_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The test switches above are process-wide: tests that use them run one at a time.
+#[cfg(test)]
+static TEST_SWITCHES: Mutex<()> = Mutex::new(());
+
 impl RivalEngine {
     /// The standard start position.
     pub const START_FEN: &'static str = START_FEN;
@@ -337,7 +346,11 @@ impl RivalEngine {
     /// Lichess database), read on first use and shared by every engine.
     pub fn bundled_book() -> Arc<PolyglotBook> {
         static BUNDLED: std::sync::OnceLock<Arc<PolyglotBook>> = std::sync::OnceLock::new();
-        BUNDLED.get_or_init(|| Arc::new(PolyglotBook::bundled().clone())).clone()
+        // Parsed here from the embedded bytes, not cloned from the engine
+        // crate's own copy, so a process holds the book once.
+        BUNDLED
+            .get_or_init(|| Arc::new(PolyglotBook::from_bytes(PolyglotBook::bundled_bytes()).expect("the bundled book is valid")))
+            .clone()
     }
 
     /// Give the engine an opening book, or remove it with `None`. With a book
@@ -493,6 +506,8 @@ impl RivalEngine {
                 if PANIC_IN_NEXT_WORKER.swap(false, Ordering::SeqCst) {
                     panic!("test: worker panic outside the search");
                 }
+                #[cfg(test)]
+                thread::sleep(std::time::Duration::from_millis(DELAY_NEXT_WORKER_MS.swap(0, Ordering::SeqCst)));
                 publisher.publish(searched);
             });
         match spawned {
@@ -600,7 +615,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stop_before_publication_beats_a_book_move() {
+        let _switches = lock(&TEST_SWITCHES);
+        // A one-entry book: the start position (Polyglot key 463b96181691fc9c)
+        // plays d2d4 (raw move: from d2 = 11, to d4 = 27).
+        let mut bytes = 0x463b_9618_1691_fc9c_u64.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&((11u16 << 6) | 27).to_be_bytes());
+        bytes.extend_from_slice(&1u16.to_be_bytes());
+        bytes.extend_from_slice(&0u32.to_be_bytes());
+        let e = RivalEngine::new().unwrap();
+        e.set_opening_book(Some(Arc::new(PolyglotBook::from_bytes(&bytes).unwrap())))
+            .unwrap();
+        let unstopped = e.start_search(START_FEN, &[], false, 100).unwrap().wait().unwrap();
+        assert!(unstopped.is_book_move);
+        assert_eq!(unstopped.uci_move.as_deref(), Some("d2d4"));
+        for _ in 0..5 {
+            // The worker holds its book move for 200 ms; the stop lands first.
+            DELAY_NEXT_WORKER_MS.store(200, Ordering::SeqCst);
+            let request = e.start_search(START_FEN, &[], false, 100).unwrap();
+            request.stop();
+            let r = request.wait().unwrap();
+            assert_eq!(r.status, Status::Stopped);
+            assert_eq!(r.uci_move, None);
+            assert!(!r.is_book_move);
+        }
+    }
+
+    #[test]
     fn a_worker_that_panics_outside_the_search_leaves_the_engine_usable() {
+        let _switches = lock(&TEST_SWITCHES);
         let e = RivalEngine::new().unwrap();
         PANIC_IN_NEXT_WORKER.store(true, Ordering::SeqCst);
         let request = e.start_search(START_FEN, &[], false, 50).unwrap();

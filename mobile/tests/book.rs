@@ -164,6 +164,9 @@ fn weighted_selection_follows_the_weights() {
     assert!(seen.len() >= 2, "{:?}", seen);
 }
 
+/// Either outcome is right here, as in Java's test: the stop may land before
+/// or after the book move is published. `app::tests::a_stop_before_publication_beats_a_book_move`
+/// pins the stop-first case with a delayed worker.
 #[test]
 fn a_stopped_book_request_reports_stopped() {
     let e = RivalEngine::new().unwrap();
