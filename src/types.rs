@@ -443,6 +443,15 @@ pub struct UciState {
     /// generation does not depend on it; Chess960 castling is always legal
     /// from a FEN that asks for it.
     pub chess960: bool,
+    /// `OwnBook` (NET-2201): answer from the opening book when the rules
+    /// allow. Off by default, so play (Lichess included) is unchanged unless
+    /// it is turned on.
+    pub own_book: bool,
+    /// `BookFile`: a Polyglot book that replaces the bundled one; `None`
+    /// means the bundled book.
+    pub book_file: Option<Arc<crate::book::PolyglotBook>>,
+    /// `UCI_AnalyseMode`: analysis never plays a book move.
+    pub analyse_mode: bool,
 }
 
 pub fn default_uci_state() -> UciState {
@@ -465,6 +474,9 @@ pub fn default_uci_state() -> UciState {
         ponder_enabled: false,
         move_overhead: 10,
         chess960: false,
+        own_book: false,
+        book_file: None,
+        analyse_mode: false,
     }
 }
 

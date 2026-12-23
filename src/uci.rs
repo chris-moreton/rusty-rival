@@ -1,3 +1,4 @@
+use crate::book::{book_allowed, BookSelection, PolyglotBook, DEFAULT_BOOK_MIN_ELO};
 use crate::engine_constants::{
     HASH_SIZE_MB, TM_BUDGET_FLOOR_MS, TM_DEFAULT_MOVES_TO_GO, TM_HARD_FACTOR, TM_HARD_MAX_FRACTION, TM_LOW_CLOCK_HARD_DIVISOR,
     TM_LOW_CLOCK_SOFT_DIVISOR, TM_ROOT_TB_MIN_CLOCK_MS, TM_SOFT_FACTOR,
@@ -195,6 +196,13 @@ fn cmd_go_sync(uci_state: &mut UciState, search_state: &mut SearchState, parts: 
     search_state.nodes_limit = u64::MAX;
     set_stop(&search_state.stop, false);
     search_state.stop_reason.store(StopReason::None as u8, Ordering::Relaxed);
+
+    if let Some(mv) = book_move(uci_state, search_state, &get_position(uci_state.fen.trim()), &parts) {
+        if search_state.show_info {
+            println!("{}", book_info(&mv));
+        }
+        return Right(Some(format!("bestmove {}", mv)));
+    }
 
     match t {
         "perft" => {
@@ -558,6 +566,12 @@ fn cmd_go(
         return Right(None);
     }
 
+    if let Some(mv) = book_move(uci_state, search_state, &get_position(uci_state.fen.trim()), &parts) {
+        println!("{}", book_info(&mv));
+        println!("bestmove {}", mv);
+        return Right(None);
+    }
+
     // Parse go parameters
     // Note: end_time is calculated here (before clone/spawn) to ensure we don't
     // exceed tournament time limits. The clone is now fast (Arc-based hash table)
@@ -894,6 +908,39 @@ fn cmd_ponderhit(search_handle: &mut Option<SearchHandle>) -> Either<String, Opt
     Right(None)
 }
 
+/// The opening-book reply for `go`, if `OwnBook` is on and nothing rules the
+/// book out (NET-2201): never for analysis, pondering, `go infinite` (or a
+/// bare `go`), `go mate`, `searchmoves`, MultiPV above 1 or Chess960, the same
+/// rules as the Java engine; `book_allowed` also keeps limited-strength levels
+/// below the book's minimum out once those exist (NET-2200). Only a legal
+/// move is ever returned.
+fn book_move(uci_state: &UciState, search_state: &SearchState, position: &Position, parts: &[&str]) -> Option<String> {
+    if !uci_state.own_book || uci_state.analyse_mode || search_state.multi_pv > 1 || parts.len() < 2 {
+        return None;
+    }
+    if parts
+        .iter()
+        .any(|p| matches!(*p, "ponder" | "infinite" | "searchmoves" | "mate" | "perft"))
+    {
+        return None;
+    }
+    if !book_allowed(uci_state.chess960 || position.castling_960, None, DEFAULT_BOOK_MIN_ELO) {
+        return None;
+    }
+    let book: &PolyglotBook = match &uci_state.book_file {
+        Some(book) => book,
+        None => PolyglotBook::bundled(),
+    };
+    book.choose(&get_fen(position), BookSelection::WeightedRandom, rand::random::<f64>(), |m| {
+        is_legal_move(position, m)
+    })
+}
+
+/// The `info` line for a book reply: no score, no search (as the Java engine).
+fn book_info(mv: &str) -> String {
+    format!("info depth 0 nodes 0 time 0 pv {}", mv)
+}
+
 fn format_bestmove(mv: u32, search_state: &SearchState) -> String {
     // Written in the calling thread's notation: the search thread sets it
     // before searching, the sync path inherits the UCI thread's setting
@@ -1009,6 +1056,9 @@ option name Ponder type check default false
 option name Move Overhead type spin default 10 min 0 max 5000
 option name UCI_ShowWDL type check default false
 option name UCI_Chess960 type check default false
+option name OwnBook type check default false
+option name BookFile type string default <empty>
+option name UCI_AnalyseMode type check default false
 {}uciok",
         env!("CARGO_PKG_VERSION"),
         HASH_SIZE_MB,
@@ -1100,6 +1150,40 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                     }
                 } else {
                     Left("usage: setoption name Threads value <N>".parse().unwrap())
+                }
+            }
+            "ownbook" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    uci_state.own_book = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
+            "uci_analysemode" => {
+                if parts.len() == 5 && parts[3] == "value" {
+                    uci_state.analyse_mode = parts[4].eq_ignore_ascii_case("true");
+                }
+                Right(None)
+            }
+            // A Polyglot .bin file replaces the bundled book; an empty value or
+            // `<empty>` goes back to it. A file that cannot be read or is not a
+            // Polyglot book is reported and the current book is kept.
+            "bookfile" => {
+                let path = if parts.len() >= 5 && parts[3] == "value" {
+                    parts[4..].join(" ")
+                } else {
+                    String::new()
+                };
+                if path.is_empty() || path == "<empty>" {
+                    uci_state.book_file = None;
+                    return Right(None);
+                }
+                match PolyglotBook::load(&path) {
+                    Ok(book) => {
+                        println!("info string Loaded opening book {} ({} entries)", path, book.len());
+                        uci_state.book_file = Some(Arc::new(book));
+                        Right(None)
+                    }
+                    Err(e) => Left(format!("Failed to load opening book {}: {}", path, e)),
                 }
             }
             "syzygypath" => {
