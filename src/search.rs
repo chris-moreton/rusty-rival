@@ -354,8 +354,9 @@ macro_rules! check_time {
         // Exact `go nodes N` (NET-2203): test the node limit on every call,
         // not only every 1,000 nodes. At multiples of 1,000 the block above
         // has already stopped the search, so those limits behave as before.
-        // `nodes_limit` is u64::MAX when no limit is set.
-        if !is_stopped(&$search_state.stop) && $search_state.nodes >= $search_state.nodes_limit {
+        // `nodes_limit` is u64::MAX when no limit is set; the node compare
+        // comes first so the atomic stop-flag load never runs without a limit.
+        if $search_state.nodes >= $search_state.nodes_limit && !is_stopped(&$search_state.stop) {
             $crate::search::sync_nodes($search_state);
             $crate::types::set_stop_reason(&$search_state.stop_reason, $crate::types::StopReason::NodeLimit);
             set_stop(&$search_state.stop, true);
