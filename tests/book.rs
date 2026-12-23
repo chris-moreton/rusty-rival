@@ -4,7 +4,7 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use rusty_rival::book::{polyglot_key, BookError, BookSelection, PolyglotBook};
+use rusty_rival::book::{book_allowed, polyglot_key, BookError, BookSelection, PolyglotBook, DEFAULT_BOOK_MIN_ELO};
 use rusty_rival::fen::{get_fen, get_position, uci_move_from_move};
 use rusty_rival::make_move::make_move;
 use rusty_rival::move_constants::START_POS;
@@ -277,4 +277,16 @@ fn rejects_malformed_fens() {
     ] {
         assert!(matches!(polyglot_key(bad), Err(BookError::InvalidFen)), "{bad:?}");
     }
+}
+
+#[test]
+fn the_book_is_skipped_in_chess960_and_below_the_minimum_level() {
+    assert_eq!(DEFAULT_BOOK_MIN_ELO, 1400);
+    assert!(book_allowed(false, None, DEFAULT_BOOK_MIN_ELO));
+    assert!(book_allowed(false, Some(1400), DEFAULT_BOOK_MIN_ELO));
+    assert!(book_allowed(false, Some(2800), DEFAULT_BOOK_MIN_ELO));
+    assert!(!book_allowed(false, Some(1399), DEFAULT_BOOK_MIN_ELO));
+    assert!(book_allowed(false, Some(400), 400));
+    assert!(!book_allowed(true, None, DEFAULT_BOOK_MIN_ELO));
+    assert!(!book_allowed(true, Some(2000), 400));
 }

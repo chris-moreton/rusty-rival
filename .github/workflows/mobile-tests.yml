@@ -23,3 +23,7 @@ jobs:
         env:
           RUST_MIN_STACK: "67108864"
         run: cargo test --release --test rating
+      - name: Polyglot opening book (NET-2201)
+        env:
+          RUST_MIN_STACK: "67108864"
+        run: cargo test --release --test book

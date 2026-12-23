@@ -19,6 +19,11 @@ use crate::book_keys::POLYGLOT_KEYS;
 
 const ENTRY_BYTES: usize = 16;
 
+/// Limited-strength levels below this Elo do not use the book (Java
+/// `RivalEngine` default for `setOpeningBookMinElo`). The app API and UCI hold
+/// the current threshold; this is its default.
+pub const DEFAULT_BOOK_MIN_ELO: i32 = 1400;
+
 /// Rival's own book: built from strong players' games in the Lichess open
 /// database (CC0), the first 8 moves for each side. See `tools/book/README.md`.
 /// SHA-256 `b2b54e77adef58d44ce752a2e9f609425e5c81537d6e7a48b06b06997b5de3fa`.
@@ -179,6 +184,15 @@ impl PolyglotBook {
         }
         candidates.last().map(|e| e.uci_move.clone())
     }
+}
+
+/// Whether a game may use the book at all, as the Java `RivalEngine` decides:
+/// never in Chess960 (Polyglot keys only describe orthodox chess); always at
+/// full strength (`limit_elo` is `None`); at a limited level only from
+/// `min_elo` upwards ([`DEFAULT_BOOK_MIN_ELO`] unless the app changes it).
+/// Whether the book is loaded and switched on is the caller's state.
+pub fn book_allowed(chess960: bool, limit_elo: Option<i32>, min_elo: i32) -> bool {
+    !chess960 && limit_elo.is_none_or(|elo| elo >= min_elo)
 }
 
 /// The Polyglot key of an orthodox position given as a FEN.
