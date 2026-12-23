@@ -40,7 +40,10 @@ fn a_node_limit_stops_the_search_at_exactly_that_many_nodes() {
         for limit in [1, 2, 3, 17, 32, 256, 512, 999, 1001, 1065, 1999, 2155, 12_345, 48_120] {
             let (mv, nodes) = search(fen, limit);
             assert_eq!(nodes, limit, "{fen} limit {limit}");
-            assert!(legal_moves(&get_position(fen)).contains(&mv), "{fen} limit {limit}: illegal move {mv}");
+            assert!(
+                legal_moves(&get_position(fen)).contains(&mv),
+                "{fen} limit {limit}: illegal move {mv}"
+            );
         }
     }
 }
