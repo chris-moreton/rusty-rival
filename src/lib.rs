@@ -1,4 +1,6 @@
 pub mod bitboards;
+pub mod book;
+mod book_keys;
 pub mod datagen;
 pub mod engine_constants;
 pub mod evaluate;
