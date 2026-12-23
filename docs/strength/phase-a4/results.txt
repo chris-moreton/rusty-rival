@@ -1,0 +1,6 @@
+c14v6 rc 0 seconds 21 {"engine": "r6", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 184, "d": 44, "l": 372, "score": 0.3433333333333333, "ci95": [0.3075, 0.38083333333333336], "terminations": {"normal": 600}}
+c14v7 rc 0 seconds 23 {"engine": "r7", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 332, "d": 57, "l": 211, "score": 0.6008333333333333, "ci95": [0.5633333333333334, 0.6375], "terminations": {"normal": 600}}
+c14v8 rc 0 seconds 22 {"engine": "r8", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 439, "d": 46, "l": 115, "score": 0.77, "ci95": [0.7383333333333333, 0.8008333333333333], "terminations": {"normal": 600}}
+c16v6 rc 0 seconds 20 {"engine": "r6", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 88, "d": 30, "l": 482, "score": 0.17166666666666666, "ci95": [0.145, 0.19833333333333333], "terminations": {"normal": 600}}
+c16v7 rc 0 seconds 23 {"engine": "r7", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 190, "d": 52, "l": 358, "score": 0.36, "ci95": [0.3233333333333333, 0.39666666666666667], "terminations": {"normal": 600}}
+c16v8 rc 0 seconds 25 {"engine": "r8", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 329, "d": 61, "l": 210, "score": 0.5991666666666666, "ci95": [0.5633333333333334, 0.6341666666666667], "terminations": {"normal": 600}}

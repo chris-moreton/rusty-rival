@@ -67,6 +67,7 @@ if __name__ == '__main__':
     k = len(perm)
     r, se, cov = fit(edges, k)
     rating = {perm[n]: (r[n], se[n]) for n in range(k)}
+    ids = sorted(ids, key=lambda rid: rating[rid][0])  # weakest first (rung order wherever the ladder is monotone)
     print("rung  rating(r1=0)  se   gap-to-previous")
     prev = None
     for rid in ids:

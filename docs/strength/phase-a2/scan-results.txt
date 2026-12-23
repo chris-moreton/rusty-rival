@@ -1,0 +1,5 @@
+scan a5 games_lines 104 scan 2783 searched 4997 share 0.358
+scan a4 games_lines 104 scan 2615 searched 3924 share 0.400
+scan a3 games_lines 104 scan 2693 searched 4011 share 0.402
+scan a2 games_lines 104 scan 2131 searched 5268 share 0.288
+scan a1 games_lines 104 scan 1888 searched 5221 share 0.266

@@ -1,0 +1,3 @@
+# NET-2200 phase A3: one rung between a2 and a1, for UCI option Rival_LimitParams (nodes,temperature_cp,candidates,margin_cp).
+rung,nodes,temperature_cp,candidates,margin_cp
+b1,300,375,22,650

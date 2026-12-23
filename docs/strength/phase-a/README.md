@@ -38,6 +38,8 @@
 
 ## Labels are provisional: phase B sets the mapping
 
+*Superseded: the final table is in [`../README.md`](../README.md#the-public-table-23-dec-2026). The labels below are the provisional phase A ones.*
+
 `src/strength.rs` now has one knot per measured rung at **label = 400 + self-play rating**. That puts rung 1 at 400 by convention only. Phase B measures how self-play rating maps to Stockfish 18's limited-strength scale: an offset and possibly a slope (the Java engine found 200 self-play points ≈ 160 Stockfish points). The public table is then rebuilt from that mapping and verified in phase C.
 
 **What phase B may show:** if the rungs map lower than these labels (stronger), the weakest public levels may need rungs weaker than rung 1, i.e. more noise at 300 nodes: higher T, a larger K. That can only be judged after B.

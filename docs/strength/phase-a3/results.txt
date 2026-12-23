@@ -1,0 +1,4 @@
+b1va1 rc 0 seconds 16 {"engine": "a1", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 386, "d": 60, "l": 154, "score": 0.6933333333333334, "ci95": [0.6591666666666667, 0.7266666666666667], "terminations": {"normal": 598, "adjudication": 2}}
+b1va2 rc 0 seconds 17 {"engine": "a2", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 162, "d": 66, "l": 372, "score": 0.325, "ci95": [0.2875, 0.3591666666666667], "terminations": {"normal": 596, "adjudication": 4}}
+b1v1 rc 0 seconds 13 {"engine": "r1", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 525, "d": 27, "l": 48, "score": 0.8975, "ci95": [0.8725, 0.9191666666666667], "terminations": {"normal": 600}}
+b1va3 rc 0 seconds 15 {"engine": "a3", "games": 600, "pairs": 300, "incomplete_pairs": 0, "w": 54, "d": 47, "l": 499, "score": 0.12916666666666668, "ci95": [0.10666666666666667, 0.15416666666666667], "terminations": {"normal": 598, "adjudication": 2}}

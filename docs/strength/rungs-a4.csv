@@ -1,0 +1,5 @@
+# NET-2200 phase A4: the 1400 and 1600 levels of the first table (#159 at 0342312), measured as rungs, for UCI option
+# Rival_LimitParams (nodes,temperature_cp,candidates,margin_cp).
+rung,nodes,temperature_cp,candidates,margin_cp
+c14,1273,53,5,300
+c16,1798,36,4,300
