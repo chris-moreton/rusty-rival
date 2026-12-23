@@ -179,3 +179,37 @@ fn every_public_elo_plays_a_legal_move() {
         assert!(legal(fen, &m), "{elo}: {m}");
     }
 }
+
+#[test]
+fn with_own_book_on_a_limited_level_uses_the_book_only_from_its_minimum_elo() {
+    // A book reply searches no nodes; a level's own search always does.
+    let from_book = |options: &[&str]| {
+        let (mut uci, mut search) = engine(options);
+        bestmove(&mut uci, &mut search, "position startpos", "go wtime 1000 btime 1000");
+        search.nodes == 0
+    };
+    assert!(from_book(&["OwnBook value true"]), "full strength uses the book");
+    assert!(!from_book(&[
+        "OwnBook value true",
+        "UCI_LimitStrength value true",
+        "UCI_Elo value 1399"
+    ]));
+    assert!(from_book(&[
+        "OwnBook value true",
+        "UCI_LimitStrength value true",
+        "UCI_Elo value 1400"
+    ]));
+    assert!(from_book(&[
+        "OwnBook value true",
+        "UCI_LimitStrength value true",
+        "UCI_Elo value 2600"
+    ]));
+    // A raw calibration level never takes the book.
+    assert!(!from_book(&[
+        "OwnBook value true",
+        "UCI_LimitStrength value true",
+        "Rival_LimitParams value 64000,0,1"
+    ]));
+    // OwnBook off: never.
+    assert!(!from_book(&["UCI_LimitStrength value true", "UCI_Elo value 2600"]));
+}
