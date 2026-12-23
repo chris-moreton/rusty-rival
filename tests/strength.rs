@@ -91,7 +91,7 @@ fn no_level_searches_fewer_than_the_floor() {
 
 #[test]
 fn the_seam_mixes_its_endpoints_per_game_in_proportion() {
-    // Between the last noisy knot (1961) and the first pure one (2103) the
+    // Between the last noisy knot (1955) and the first pure one (2098) the
     // level is one of the two endpoints for the whole game, the pure one in
     // proportion to the distance travelled across the seam (64 seed slots).
     let pure_share = |elo: i32| {
@@ -100,12 +100,12 @@ fn the_seam_mixes_its_endpoints_per_game_in_proportion() {
             .count() as f64
             / 6400.0
     };
-    assert!(pure_share(1962) < 0.1);
-    let mid = pure_share(2032);
+    assert!(pure_share(1956) < 0.1);
+    let mid = pure_share(2026);
     assert!((0.35..0.65).contains(&mid), "{mid}");
-    assert!(pure_share(2102) > 0.9);
-    assert!(Level::from_elo(2103, 123).unwrap().is_pure());
-    assert!(!Level::from_elo(1961, 123).unwrap().is_pure());
+    assert!(pure_share(2097) > 0.9);
+    assert!(Level::from_elo(2098, 123).unwrap().is_pure());
+    assert!(!Level::from_elo(1955, 123).unwrap().is_pure());
 }
 
 #[test]
@@ -245,20 +245,22 @@ fn choose_move_searches_even_with_time_management_on_and_restores_the_flag() {
 fn the_public_table_resolves_to_measured_rungs() {
     // docs/strength/table.txt: every knot's label is exactly its rung.
     for (elo, rung) in [
-        (406, (300, 300, 20, 500)),
-        (620, (300, 300, 16, 300)),
-        (714, (300, 220, 12, 300)),
-        (861, (400, 160, 10, 300)),
-        (988, (500, 120, 8, 300)),
-        (1136, (700, 90, 7, 300)),
-        (1288, (1000, 65, 6, 300)),
-        (1476, (1500, 45, 5, 300)),
-        (1673, (2000, 30, 4, 300)),
-        (1866, (3000, 18, 3, 300)),
-        (1961, (4000, 10, 2, 300)),
-        (2103, (1000, 0, 1, 300)),
-        (2342, (2000, 0, 1, 300)),
-        (2579, (4000, 0, 1, 300)),
+        (417, (300, 300, 20, 500)),
+        (631, (300, 300, 16, 300)),
+        (725, (300, 220, 12, 300)),
+        (872, (400, 160, 10, 300)),
+        (999, (500, 120, 8, 300)),
+        (1146, (700, 90, 7, 300)),
+        (1300, (1000, 65, 6, 300)),
+        (1423, (1273, 53, 5, 300)),
+        (1482, (1500, 45, 5, 300)),
+        (1584, (1798, 36, 4, 300)),
+        (1663, (2000, 30, 4, 300)),
+        (1861, (3000, 18, 3, 300)),
+        (1955, (4000, 10, 2, 300)),
+        (2098, (1000, 0, 1, 300)),
+        (2337, (2000, 0, 1, 300)),
+        (2574, (4000, 0, 1, 300)),
     ] {
         for seed in [0u64, 1, 99] {
             let l = Level::from_elo(elo, seed).unwrap();
@@ -269,14 +271,14 @@ fn the_public_table_resolves_to_measured_rungs() {
 
 #[test]
 fn the_ends_interpolate_toward_b1_and_rung_14() {
-    // 400 lies between b1 (269) and a1 (406); 2800 between rung 13 (2579) and rung 14 (2813).
+    // 400 lies between b1 (280) and a1 (417); 2800 between rung 13 (2574) and rung 14 (2808).
     let bottom = Level::from_elo(400, 0).unwrap();
     assert_eq!(
         (bottom.nodes, bottom.temperature_cp, bottom.candidates, bottom.margin_cp),
-        (300, 303, 20, 507)
+        (300, 309, 20, 519)
     );
     let top = Level::from_elo(2800, 0).unwrap();
-    assert!(top.is_pure() && top.nodes == 7698, "{top:?}");
+    assert!(top.is_pure() && top.nodes == 7813, "{top:?}");
 }
 
 #[test]
@@ -285,14 +287,14 @@ fn the_margin_is_validated_and_defaults_to_300() {
     assert!(Level::raw_with_margin(300, 1000, 32, 5000).is_ok());
     assert_eq!(Level::raw_with_margin(300, 100, 5, 299), Err(StrengthError::InvalidControls));
     assert_eq!(Level::raw_with_margin(300, 100, 5, 10_001), Err(StrengthError::InvalidControls));
-    for elo in 620..=MAX_ELO {
+    for elo in 631..=MAX_ELO {
         assert_eq!(
             Level::from_elo(elo, 0).unwrap().margin_cp,
             300,
             "{elo}: from rung 1 up the margin is the default"
         );
     }
-    let margins: Vec<u32> = (MIN_ELO..620).map(|elo| Level::from_elo(elo, 0).unwrap().margin_cp).collect();
+    let margins: Vec<u32> = (MIN_ELO..631).map(|elo| Level::from_elo(elo, 0).unwrap().margin_cp).collect();
     assert!(
         margins.windows(2).all(|w| w[0] >= w[1]),
         "below rung 1 the margin narrows as the level rises"
