@@ -35,8 +35,9 @@ use rusty_rival::types::{search_state_with_hash_mb, Position, SearchState, StopR
 mod app;
 mod position;
 
-pub use app::{PositionInfo, Request, RivalEngine, SearchResult, Status};
+pub use app::{PositionInfo, Request, RivalEngine, SearchResult, Status, DEFAULT_OPENING_BOOK_MIN_ELO};
 pub use position::GameState;
+pub use rusty_rival::book::{BookEntry, BookError, BookSelection, PolyglotBook};
 
 /// The engine's version (the `rusty-rival` package version).
 pub const ENGINE_VERSION: &str = rusty_rival::VERSION;
