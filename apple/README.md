@@ -36,6 +36,11 @@ let position = try engine.inspectPosition(fen: RivalEngine.startFEN, moves: ["e2
 - **Difference from Android:** iOS frees an engine when it is released; Android frees it with `close()` (or
   when collected).
 
+## Requirements
+
+Xcode 16 or later (Swift 6 toolchain): `Package.swift` uses swift-tools-version 6.0. The library builds in Swift 5
+language mode, and the API is checked from Swift 6 code too. iOS 13 and macOS 11 or later.
+
 ## Building and testing (macOS, Xcode)
 
 ```sh
