@@ -157,7 +157,8 @@ public class RivalEngineInstrumentedTest {
     /** A book from (key, move, weight) entries, sorted by unsigned key. */
     private static PolyglotBook book(Object[][] entries) {
         List<Object[]> sorted = new ArrayList<>(Arrays.asList(entries));
-        Collections.sort(sorted, (a, b) -> Long.compareUnsigned((Long) a[0], (Long) b[0]));
+        // Unsigned order (Long.compareUnsigned needs API 26; the tests run on API 21 too).
+        Collections.sort(sorted, (a, b) -> Long.compare((Long) a[0] ^ Long.MIN_VALUE, (Long) b[0] ^ Long.MIN_VALUE));
         ByteBuffer out = ByteBuffer.allocate(16 * sorted.size());
         for (Object[] e : sorted) {
             out.putLong((Long) e[0]).putShort((short) raw((String) e[1])).putShort((short) (int) (Integer) e[2]).putInt(0);
@@ -345,6 +346,41 @@ public class RivalEngineInstrumentedTest {
         assertEquals(400, PlayerRating.opponentElo(100));
         assertEquals(2800, PlayerRating.opponentElo(2700, 200));
         assertEquals(701, PlayerRating.opponentElo(600.5, 100));
+    }
+
+    @Test
+    public void aLongGameFitsInOneNativeCall() throws Exception {
+        // 600 plies: before Android 8 a native call may hold only 512 JNI local
+        // references, so the move list must not cost one (or three) per move.
+        List<String> line = new ArrayList<>();
+        for (int i = 0; i < 150; i++) line.addAll(Arrays.asList("g1f3", "g8f6", "f3g1", "f6g8"));
+        RivalEngine.Position p = engine.inspectPosition(START, line, false);
+        // 600 plies without a capture or pawn move: fifty moves comes before threefold.
+        assertEquals(State.FIFTY_MOVE, p.getState());
+        assertTrue(p.getFen(), p.getFen().endsWith(" 600 301"));
+        Result r = engine.startSearch(START, line, false, 50).await();
+        assertEquals(Status.MOVE, r.getStatus());
+    }
+
+    @Test
+    public void aClosedBookIsRefusedButAnEngineKeepsUsingIt() throws Exception {
+        PolyglotBook book = openings();
+        engine.setOpeningBook(book);
+        book.close();
+        book.close();
+        assertThrows(IllegalStateException.class, book::getSize);
+        assertTrue(play(moves()).isBookMove());
+        PolyglotBook.loadDefault().close();
+        assertTrue(PolyglotBook.loadDefault().getSize() > 1000);
+    }
+
+    @Test
+    public void nullArgumentsAndBadCountsThrowAsInJava() {
+        assertThrows(NullPointerException.class, () -> engine.inspectPosition(START, null, false));
+        assertThrows(NullPointerException.class, () -> engine.setOpeningBookSelection(null));
+        assertThrows(NullPointerException.class, () -> PolyglotBook.fromBytes(null));
+        assertThrows(NullPointerException.class, () -> PlayerRating.update(600, 600, null, 0));
+        assertThrows(IllegalArgumentException.class, () -> PlayerRating.update(600, 600, GameResult.LOSS, -5));
     }
 
     @Test

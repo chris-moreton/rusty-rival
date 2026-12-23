@@ -31,11 +31,19 @@ cd android
 
 ## Differences from the Java engine
 
+An app switches by replacing the jar and recompiling (Kotlin-only members such as `Companion` are not there,
+so already-compiled code does not link). What it can see change:
+
 - **`close()`:** frees the native engine at once and stops a running search. A collected engine is freed
   too.
 - **Callback overload:** `startSearch(..., SearchCallback)` delivers the result on the worker thread.
   Exceptions thrown by the callback are caught.
 - **Castling spellings:** both spellings are accepted in both modes. See `mobile/README.md`.
+- **Score:** present whenever an iteration completed, where Java leaves it out after an aborted (timed-out)
+  search.
+- **Error messages:** descriptive (`Illegal move at ply 5: a1a8`). The exception types match, but where Java
+  says `Failed requirement.` the messages differ.
+- **Book lifetime:** `PolyglotBook.close()` frees a book; engines already using it keep their own reference.
 - **Strength levels:** these come from NET-2200. Until it lands, `setStrengthElo` decides book use and
   searches play at full strength.
 

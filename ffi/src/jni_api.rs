@@ -90,10 +90,15 @@ fn strings(env: &mut JNIEnv, array: &JObjectArray) -> Result<Vec<String>, Thrown
         return Err(Thrown("java/lang/NullPointerException", "null list".to_string()));
     }
     let n = env.get_array_length(array)?;
+    // One local frame per element: JNI local references (the element and any
+    // the jni crate makes) are freed as the loop goes. Before Android 8 a native
+    // call may hold only 512, and a game's move list can be far longer.
     (0..n)
         .map(|i| {
-            let element = JString::from(env.get_object_array_element(array, i)?);
-            string(env, &element)
+            env.with_local_frame(8, |env| -> Result<String, Thrown> {
+                let element = JString::from(env.get_object_array_element(array, i)?);
+                string(env, &element)
+            })
         })
         .collect()
 }
@@ -101,8 +106,12 @@ fn strings(env: &mut JNIEnv, array: &JObjectArray) -> Result<Vec<String>, Thrown
 fn string_array(env: &mut JNIEnv, values: &[String]) -> Result<jobjectArray, Thrown> {
     let array = env.new_object_array(values.len() as i32, "java/lang/String", JObject::null())?;
     for (i, v) in values.iter().enumerate() {
-        let s = env.new_string(v)?;
-        env.set_object_array_element(&array, i as i32, s)?;
+        // As in `strings`: free each element's local reference at once.
+        env.with_local_frame(4, |env| -> Result<(), Thrown> {
+            let s = env.new_string(v)?;
+            env.set_object_array_element(&array, i as i32, s)?;
+            Ok(())
+        })?;
     }
     Ok(array.into_raw())
 }
@@ -313,6 +322,9 @@ pub extern "system" fn Java_com_netsensia_rivalchess_api_RivalEngine_nativeStart
 /// on the worker thread. An exception from Java is cleared here: it must not
 /// stay pending on a thread that returns to Rust.
 fn deliver(vm: &JavaVM, job: &GlobalRef, result: Result<SearchResult, EngineError>) {
+    // Attaching a thread fails only when the VM is shutting down (or out of
+    // memory), when no Java code is left to wait for this result; there is no
+    // way to complete the job without a JVM, so it is left as it is.
     let Ok(mut env) = vm.attach_current_thread() else {
         return;
     };
@@ -469,8 +481,13 @@ pub extern "system" fn Java_com_netsensia_rivalchess_engine_rating_PlayerRating_
             1 => GameResult::Draw,
             _ => GameResult::Win,
         };
-        // Java takes any int: a negative count is still a placement game.
-        let games = u32::try_from(games_already_rated).unwrap_or(0);
+        // As Java: require(gamesAlreadyRated >= 0).
+        let games = u32::try_from(games_already_rated).map_err(|_| {
+            Thrown(
+                "java/lang/IllegalArgumentException",
+                "gamesAlreadyRated must not be negative".to_string(),
+            )
+        })?;
         rating::update(player, opponent, result, games).map_err(rating_error)
     })
 }

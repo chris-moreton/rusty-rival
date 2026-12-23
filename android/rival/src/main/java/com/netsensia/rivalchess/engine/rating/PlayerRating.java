@@ -20,7 +20,7 @@ public final class PlayerRating {
      * {@code result}. Store the unrounded value with the incremented game count.
      */
     public static double update(double player, int opponent, GameResult result, int gamesAlreadyRated) {
-        if (result == null) throw new IllegalArgumentException("result is null");
+        if (result == null) throw new NullPointerException("result");
         return nativeUpdate(player, opponent, result.ordinal(), gamesAlreadyRated);
     }
 

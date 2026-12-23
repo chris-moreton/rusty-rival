@@ -55,7 +55,7 @@ public final class RivalEngine implements AutoCloseable {
         private final String score;
         private final boolean bookMove;
 
-        Result(Status status, String move, long nodes, int depth, long elapsedMillis, String score, boolean bookMove) {
+        public Result(Status status, String move, long nodes, int depth, long elapsedMillis, String score, boolean bookMove) {
             this.status = status;
             this.move = move;
             this.nodes = nodes;
@@ -96,7 +96,7 @@ public final class RivalEngine implements AutoCloseable {
         private final List<String> legalMoves;
         private final State state;
 
-        Position(String fen, List<String> legalMoves, State state) {
+        public Position(String fen, List<String> legalMoves, State state) {
             this.fen = fen;
             this.legalMoves = legalMoves;
             this.state = state;
@@ -131,6 +131,9 @@ public final class RivalEngine implements AutoCloseable {
 
     private long handle;
 
+    /** The book set with setOpeningBook, kept reachable (the native engine holds its own reference too). */
+    private PolyglotBook book;
+
     /** An engine with an 8 MiB hash, at full strength, the opening book off. */
     public RivalEngine() {
         handle = nativeNew(8);
@@ -153,7 +156,16 @@ public final class RivalEngine implements AutoCloseable {
      * and Chess960 games never do. One book can be shared by several engines.
      */
     public synchronized void setOpeningBook(PolyglotBook book) {
-        nativeSetOpeningBook(handle(), book == null ? 0 : book.handle());
+        if (book == null) {
+            nativeSetOpeningBook(handle(), 0);
+        } else {
+            // Holding the book's monitor keeps it from being closed or collected
+            // while the native engine takes its own reference to it.
+            synchronized (book) {
+                nativeSetOpeningBook(handle(), book.nativeHandle());
+            }
+        }
+        this.book = book;
     }
 
     public synchronized void setOpeningBookEnabled(boolean enabled) { nativeSetOpeningBookEnabled(handle(), enabled); }
@@ -165,7 +177,7 @@ public final class RivalEngine implements AutoCloseable {
     public synchronized void setOpeningBookMinElo(int elo) { nativeSetOpeningBookMinElo(handle(), elo); }
 
     public synchronized void setOpeningBookSelection(PolyglotBook.Selection selection) {
-        if (selection == null) throw new IllegalArgumentException("selection is null");
+        if (selection == null) throw new NullPointerException("selection");
         nativeSetOpeningBookSelection(handle(), selection == PolyglotBook.Selection.BEST);
     }
 
@@ -199,7 +211,12 @@ public final class RivalEngine implements AutoCloseable {
         return new Position(out[0], legal, State.valueOf(out[1]));
     }
 
-    /** Stops any search and frees the native engine. Further calls throw {@link IllegalStateException}. */
+    /**
+     * Stops any search and frees the native engine. A search still running completes with the best
+     * move found so far (status {@link Status#MOVE}), as when its time runs out; call
+     * {@link Request#stop()} first for {@link Status#STOPPED}. Further calls throw
+     * {@link IllegalStateException}; closing again does nothing.
+     */
     @Override
     public synchronized void close() {
         if (handle != 0) {
@@ -223,7 +240,7 @@ public final class RivalEngine implements AutoCloseable {
     }
 
     private static String[] toArray(List<String> moves) {
-        if (moves == null) throw new IllegalArgumentException("moves is null");
+        if (moves == null) throw new NullPointerException("moves");
         return moves.toArray(new String[0]);
     }
 
