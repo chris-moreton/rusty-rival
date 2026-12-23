@@ -1,30 +1,34 @@
 # cargo-deny licence policy (NET-2207).
 #
-# Rusty Rival is GPL-3.0-or-later. Its copyright holder also licenses it for
-# the Rival Chess apps on other terms, so the code built into the mobile
-# library must contain no third-party copyleft code: every third-party crate
-# must be under one of the permissive licences allowed below.
+# Every third-party crate must be under one of the permissive licences
+# allowed below. GPL is allowed only for the engine's own crates and for the
+# two crates the desktop UCI engine uses for Syzygy tablebases (`shakmaty`,
+# `shakmaty-syzygy`).
 #
-# The only exceptions are the engine's own crates and the two GPL crates the
-# desktop UCI engine uses for Syzygy tablebases (`shakmaty`,
-# `shakmaty-syzygy`). The mobile build leaves those two out (NET-2198); CI
-# checks it with `cargo deny --exclude shakmaty --exclude shakmaty-syzygy`
-# against the mobile crate once that exists, and against the whole workspace
-# today, so a new copyleft crate anywhere fails the build.
+# The mobile library must not contain those two crates. It is checked
+# against deny-mobile.toml, which is this policy without the `shakmaty`
+# exceptions:
 #
-# Run: cargo deny check licenses
+#   cargo deny --manifest-path <mobile crate>/Cargo.toml --config deny-mobile.toml check licenses
+#
+# (`--exclude shakmaty` would not do: it removes the crate from the graph
+# being checked instead of failing when it is there.)
+#
+# Run: cargo deny --workspace check licenses
 
 [graph]
 # Dev-dependencies are never shipped.
 exclude-dev = true
-all-features = false
+# Optional dependencies too: a feature the mobile build turns on must not
+# bring in a copyleft crate unseen.
+all-features = true
 
 [licenses]
 confidence-threshold = 0.93
 # The list is a policy, not an inventory: a licence nobody uses yet is fine.
 unused-allowed-license = "allow"
 # Permissive licences only. Never add GPL, LGPL, AGPL, MPL, EPL, CDDL,
-# OSL, EUPL or SSPL here: they would bind the closed-source apps.
+# OSL, EUPL or SSPL here.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -38,7 +42,7 @@ allow = [
     "Zlib",
 ]
 exceptions = [
-    # The engine itself and its tools: Chris's own code.
+    # The engine's own crates.
     { crate = "rusty-rival", allow = ["GPL-3.0-or-later"] },
     { crate = "epd-runner", allow = ["GPL-3.0-or-later"] },
     # Desktop-only Syzygy tablebase support. Never in the mobile build.

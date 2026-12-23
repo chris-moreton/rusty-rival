@@ -1,10 +1,7 @@
 # cargo-about configuration (NET-2207): generates the third-party licence
-# notice the Rival Chess apps must ship with the engine library.
+# notice to ship with the engine library.
 #
-#   cargo about generate --workspace about.hbs > THIRD-PARTY-NOTICES.txt
-#
-# (For the mobile library, point --manifest-path at its crate once NET-2198
-# has created it, so the notice lists exactly what the apps link.)
+#   cargo about generate --manifest-path <crate>/Cargo.toml about.hbs > THIRD-PARTY-NOTICES.txt
 #
 # Keep `accepted` in step with the `allow` list in deny.toml.
 accepted = [
@@ -19,9 +16,18 @@ accepted = [
     "Unlicense",
     "Zlib",
 ]
-# Only code that ends up in the shipped binary needs a notice.
+# Only code that ends up in the built library needs a notice.
 ignore-dev-dependencies = true
 ignore-build-dependencies = true
-# Never list our own crates: they are not third-party.
-private = { ignore = true }
 ignore-transitive-dependencies = false
+# Skips crates marked `publish = false`.
+private = { ignore = true }
+
+# The engine's own crates are GPL-3.0-or-later. They are not third-party code,
+# so about.hbs leaves the GPL-3.0-or-later block out of the notice. deny.toml
+# stops any third-party crate under that licence from reaching the build.
+[rusty-rival]
+accepted = ["GPL-3.0-or-later"]
+
+[epd-runner]
+accepted = ["GPL-3.0-or-later"]

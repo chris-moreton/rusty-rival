@@ -1,111 +1,86 @@
-# Licensing of Rusty Rival for the Rival Chess apps (NET-2207)
+# Licence policy for the mobile library (NET-2207)
 
-Audit of 23 Dec 2026 against `main` = `f569a22` (v1.0.84).
+Rusty Rival is licensed under GPL-3.0-or-later (`LICENSE`). This document describes what third-party
+code the mobile library may contain, how CI enforces that, and how to produce the licence notice that
+goes with the library.
 
-Rusty Rival is published under GPL-3.0-or-later. The Android app and the future iOS app will link the
-engine as a native library and ship closed-source. That works only if:
+## What the mobile library may contain
 
-1. the copyright holder licenses the engine for the apps on other terms (see the draft statement below),
-2. the engine code in the app was all written by that copyright holder (see "Authorship"), and
-3. the mobile build contains no third-party copyleft code (see "Dependencies").
+- The engine's own crates.
+- Third-party crates under a permissive licence only: MIT, Apache-2.0 (with or without the LLVM
+  exception), BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, Unicode-3.0, Unlicense or Zlib. A crate offered
+  under a choice of licences qualifies if one of the choices is on this list.
+- No copyleft crates (GPL, LGPL, AGPL, MPL and the like). In particular, not `shakmaty` or
+  `shakmaty-syzygy` (GPL-3.0+): the desktop engine uses them for Syzygy tablebases (`src/tablebase.rs`
+  only), and the mobile build leaves tablebases out.
 
-This document is a record of facts and checks. It is not legal advice.
+The desktop engine may also use `shakmaty` and `shakmaty-syzygy`. Dev-dependencies are not built into
+anything that ships, so they are not checked.
 
-## Dependencies
+## How it is enforced
 
-### Policy and CI check
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny) checks the licences of the resolved
+dependency tree, with optional features included (`all-features = true`), so a crate behind a feature
+is seen too.
 
-`deny.toml` allows only permissive licences (MIT, Apache-2.0 with or without the LLVM exception, BSD-2/3,
-BSL-1.0, ISC, Unicode-3.0, Unlicense, Zlib). The only crates allowed a GPL licence are the engine's own
-(`rusty-rival`, `epd-runner`) and `shakmaty` / `shakmaty-syzygy`, which the desktop engine uses for
-Syzygy tablebases and the mobile build leaves out. The `Licences` workflow runs
-`cargo deny --workspace check licenses` on every push and pull request. A new GPL, LGPL, AGPL, MPL or
-other unlisted licence anywhere in the tree fails it. (Checked: with the `shakmaty` exception removed
-the check fails with `licenses FAILED`.)
-
-When NET-2198 adds the mobile crate, a second step will run the same check on the mobile crate with no
-GPL exceptions except the engine's own. That makes a third-party GPL crate in the mobile tree a CI
-failure, not something a reviewer has to notice.
-
-### Third-party copyleft in today's tree
-
-| Crate | Licence | Used for | Mobile build |
-|---|---|---|---|
-| `shakmaty` 0.27.3 | GPL-3.0+ | Syzygy probing (`src/tablebase.rs` only) | must be excluded (NET-2198) |
-| `shakmaty-syzygy` 0.25.3 | GPL-3.0+ | Syzygy probing (`src/tablebase.rs` only) | must be excluded (NET-2198) |
-
-Every other third-party package in `Cargo.lock` (207 of them, all targets) is under MIT, Apache-2.0,
-BSD, BSL-1.0, Unlicense, Zlib or Unicode-3.0. None is copyleft. The exception is `cargo-husky`, a
-dev-dependency that installs git hooks and declares no licence; it is never built into the engine.
-
-### Notices the apps must ship
-
-`about.toml` and `about.hbs` generate the notice with
-[cargo-about](https://github.com/EmbarkStudios/cargo-about):
+| Config | Checks | GPL allowed for |
+|---|---|---|
+| `deny.toml` | the whole workspace | the engine's own crates, `shakmaty`, `shakmaty-syzygy` |
+| `deny-mobile.toml` | the mobile crate | the engine's own crates only |
 
 ```sh
+cargo deny --workspace check licenses
+cargo deny --manifest-path <mobile crate>/Cargo.toml --config deny-mobile.toml check licenses
+```
+
+The `Licences` workflow (`.github/workflows/licences.yml`) runs the first command on every push and pull
+request. The second gets a CI step once the mobile crate exists (NET-2198). Today it fails on the whole
+workspace, as it should, because `shakmaty` is in the tree.
+
+Use a separate config, not `--exclude`: `cargo deny --exclude shakmaty` removes the crate from the
+graph being checked instead of failing when it is there.
+
+Keep the `allow` lists of `deny.toml` and `deny-mobile.toml` and the `accepted` list of `about.toml`
+the same.
+
+## The licence notice
+
+[cargo-about](https://github.com/EmbarkStudios/cargo-about) (`about.toml`, template `about.hbs`) writes
+a plain-text notice with the licence text of every third-party crate in a build:
+
+```sh
+cargo install --locked cargo-about --features cli
 cargo about generate --manifest-path <mobile crate>/Cargo.toml about.hbs > THIRD-PARTY-NOTICES.txt
 ```
 
-Generating it for the whole workspace fails on purpose (the GPL crates are not accepted). The real notice
-is generated from the mobile crate once NET-2198 has created it, and is published with each mobile
-release (NET-2206).
+The engine's own crates are accepted under GPL-3.0-or-later and left out of the notice, which lists
+third-party code only. Build and dev dependencies are not listed, because they are not in the built
+library. Generating a notice for the whole workspace fails on purpose, because the `shakmaty` crates
+are not accepted.
 
-The engine core uses few crates: `arrayvec` (MIT OR Apache-2.0), `either` (MIT OR Apache-2.0),
-`regex` (MIT OR Apache-2.0, UCI parsing) and `rand` (MIT OR Apache-2.0, likely for the strength error
-model and book selection). Desktop-only crates (`rustyline`, `ansi_term`, `rayon`, `mimalloc`,
-`num-format`, `zstd`, `md5`, `fs`) should not reach the mobile crate. **Watch for bundled C code:**
-cargo-about reads only the Rust crate's licence. If `zstd` ever enters the mobile build, the bundled
-zstd C library (BSD-3-Clause) needs its own notice. The same goes for `mimalloc` (MIT).
+cargo-about reads the licence of each Rust crate, not of C code bundled inside one. `zstd` (bundles
+the zstd C library, BSD-3-Clause) and `mimalloc` (bundles mimalloc, MIT) are desktop-only today. If
+either reaches the mobile library, add the bundled library's notice by hand.
 
-## Authorship
+## Dependencies on 23 Dec 2026 (`f569a22`)
 
-Every commit was checked by author and every line of `src/` and `tests/` by `git blame`. The findings
-went to the copyright holder privately (NET-2207). All the code is Chris Moreton's own work.
+`Cargo.lock` resolves 209 third-party packages. 207 are permissive: MIT, Apache-2.0, BSL-1.0,
+Unlicense, Zlib or Unicode-3.0, alone or as a choice. None is BSD-licensed today. The other two are
+`shakmaty` 0.27.3 and `shakmaty-syzygy` 0.25.3 (GPL-3.0+). `cargo-husky`, a dev-dependency that
+installs git hooks, has no licence field in its manifest but ships a `LICENSE.txt`; it is not built into
+the engine.
+
+The engine core uses `arrayvec`, `either`, `regex` and `rand`, all MIT OR Apache-2.0. The command-line
+front end also uses `rustyline`, `ansi_term`, `rayon`, `mimalloc`, `num-format`, `zstd`, `md5` and
+`fs`; these are not meant for the mobile library.
 
 ## Bundled data
 
-### NNUE network
-
-`nets/rival-512x2-ob8-corrected-net1095.bin` (SHA-256 `efb2a47d…e743c`) is embedded by `src/nnue.rs`.
-It was trained by Chris's own pipeline (NET-1445, `docs/net1445-v1.0.70.md`) with the MIT-licensed
-trainer bullet (`c1a3433`, not shipped). The training corpus is 512,363,260 positions in Chris's own S3
-bucket (`chess-compete-builds/nnue-data-sf/`). They were generated by `chess-compete`'s
-`scripts/launch-datagen-sf.sh` on Chris's own EC2 instances: games of **Stockfish 17.1** against itself
-from 8 random opening plies, scored by Stockfish at depth 9. So no third-party game database or opening
-book is involved.
-
-The labels are output of Stockfish, which is GPL-3.0. The GPL covers Stockfish's code, not the output of
-running it (GPL FAQ: "the output of a program is not, in general, covered by the copyright on the code
-of the program"). The network contains no Stockfish code. Training on Stockfish evaluations is common
-practice among engines with their own networks. **Record:** the network is Chris's own work, trained on
-positions and scores that Chris generated with Stockfish 17.1. It is not "own training data" in the
-sense of Rival self-play: Stockfish was the teacher.
-
-The other files in `nets/` are earlier experiments, are not embedded and do not ship.
-
-### Opening book (arrives with NET-2201)
-
-`rival-book.bin` (SHA-256 `b2b54e77…de3fa`) was built by `rival_book.py` from the Lichess open database
-(November 2026 rated standard games), which Lichess publishes under CC0. Build details are in
-`tools/book/README.md` (moved into this repo by NET-2201). CC0 needs no attribution.
-
-The Polyglot format needs a fixed table of 781 random 64-bit Zobrist keys. The table comes from
-Fabien Letouzey's Polyglot program (GPL) and is reproduced in the published Polyglot book format
-specification. Every Polyglot book reader has to use exactly these numbers to read books at all; they
-are functional constants for interoperability, not creative expression. The Java engine already ships
-the same table. **Recorded as low risk; Chris to note.**
-
-## Statement for the repository (draft, needs Chris's approval)
-
-Proposed addition to `README.md`, under the licence section. Not added yet:
-
-> Rusty Rival is free software, licensed under the GNU General Public License, version 3 or (at your
-> option) any later version; see `LICENSE`. The copyright holder, Chris Moreton, also licenses Rusty
-> Rival on other terms for use in the Rival Chess apps. Those terms do not change the licence of this
-> repository: anyone may use, modify and distribute the code here under the GPL.
-
-## Open items for Chris
-
-1. Approve or change the statement above.
-2. Note how the network was made: Chris's own training, with Stockfish 17.1 as teacher.
+- **NNUE network.** `nets/rival-512x2-ob8-corrected-net1095.bin` (SHA-256 `efb2a47d…e743c`), embedded
+  by `src/nnue.rs`. It was trained in NET-1445 (`docs/net1445-v1.0.70.md`) with the trainer bullet
+  (MIT, not part of the engine) on 512,363,260 positions. Those positions come from games Stockfish
+  17.1 played against itself after 8 random opening plies, each labelled with Stockfish 17.1's depth-9
+  score and the game result. Generator: `scripts/launch-datagen-sf.sh` in `chess-compete`. The other
+  files in `nets/` are not embedded.
+- **Opening book** (added by NET-2201). `rival-book.bin` (SHA-256 `b2b54e77…de3fa`), built from the
+  Lichess open database, which Lichess publishes under CC0. Build details are in `tools/book/README.md`.
