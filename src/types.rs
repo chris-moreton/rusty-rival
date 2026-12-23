@@ -474,6 +474,11 @@ pub struct SearchHandle {
     pub pondering: Arc<AtomicBool>,
     pub ponder_soft_ms: Arc<AtomicU64>,
     pub ponder_hard_ms: Arc<AtomicU64>,
+    /// Set by `ponderhit` and by `stop_and_wait` (stop, a new go, ucinewgame,
+    /// quit). A clockless ponder search that finishes early holds its
+    /// bestmove until then (NET-2203). Only that waiting thread reads it: the
+    /// search never does, so it cannot change how any search runs.
+    pub ponder_released: Arc<AtomicBool>,
     pub handles: Vec<JoinHandle<Option<WorkerResult>>>,
 }
 
@@ -489,6 +494,7 @@ impl SearchHandle {
     /// count. Taking `master` here means a join site cannot forget the
     /// write-back, because there is no way to join without one.
     pub fn stop_and_wait(self, master: &mut SearchState) {
+        self.ponder_released.store(true, Ordering::Relaxed);
         set_stop(&self.stop, true);
         for handle in self.handles {
             let buffers = match handle.join() {

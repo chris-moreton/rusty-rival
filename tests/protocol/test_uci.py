@@ -9,7 +9,7 @@ Usage: python3 tests/protocol/test_uci.py target/release/rusty-rival
 Requires python-chess (`pip install chess==2.0.0`).
 
 Sections still to come, as the work that adds them lands (see the NET-2203 audit):
-  - `go ponder depth N` waiting for ponderhit/stop; a Chess960 castling right with no rook rejected.
+  - a Chess960 castling right with no rook rejected.
   - Exact `go nodes N` (node-limit precision).
   - OwnBook / BookFile / UCI_AnalyseMode (NET-2201 part 2) and UCI_LimitStrength / UCI_Elo (NET-2200).
 """
@@ -213,6 +213,26 @@ def pondering(d):
     d.finish({"a2a3"})
 
 
+def ponder_waits(d):
+    """While pondering, bestmove waits for ponderhit or stop even when a clockless ponder search (depth,
+    nodes) finishes first; a ponder search with no legal move answers `bestmove (none)` at ponderhit."""
+    for go, release in (("go ponder depth 2", "ponderhit"), ("go ponder depth 2", "stop"),
+                        ("go ponder nodes 3000", "ponderhit")):
+        d.pos(moves=["e2e4"])
+        d.send(go)
+        d.held(0.3)
+        d.send("isready")
+        assert "bestmove" not in " ".join(d.until("readyok"))
+        d.send(release)
+        d.finish()
+    for fen in ("7k/6Q1/5K2/8/8/8/8/8 b - - 0 1", "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"):
+        d.pos(fen)
+        d.send("go ponder depth 1")
+        d.held(0.12)
+        d.send("ponderhit")
+        assert d.until("bestmove ")[-1] == "bestmove (none)"
+
+
 def move_overhead(d):
     d.option("Move Overhead", "500")
     d.pos()
@@ -317,8 +337,8 @@ def perft(d):
     d.option("UCI_Chess960", "false")
 
 
-SECTIONS = [handshake, searches, multipv, mates, show_wdl, no_legal_move, pondering, move_overhead, bounds, chess960,
-            perft]
+SECTIONS = [handshake, searches, multipv, mates, show_wdl, no_legal_move, pondering, ponder_waits, move_overhead, bounds,
+            chess960, perft]
 
 
 def main():
