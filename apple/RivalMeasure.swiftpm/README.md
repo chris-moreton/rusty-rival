@@ -21,4 +21,4 @@ phone slows down as it warms. The memory figures are printed per stage: after th
 one full-strength search (one engine's memory), after the 8 positions (each with `newGame`, which builds a
 fresh search state), and after the levels; a second engine is built only at the end. "First engine
 construction" is the engine's set-up (on Android also the native library's load), not the app's start. The
-level timings follow the Elo table, which is provisional until the calibration is final: run again then.
+level timings follow the final Elo table (`docs/strength/README.md`).

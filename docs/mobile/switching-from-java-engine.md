@@ -106,10 +106,15 @@ and the enums' `getEntries()` are gone.
 - **Playing strength.** Full strength is a different engine. Its moves will not match v41's, and its
   strength is not the same.
 - **Elo levels.** The same 400 to 2800 range and the same calls, but the levels are this engine's own
-  calibration: a level's node budget and move choices differ from v41's. **The calibration is still in
-  progress.** The first mobile release is made once the table is final; until then, treat the Elo labels as
-  provisional. A level is bound by its node budget, not the move time, as in v41, so it plays the same on
-  any phone.
+  calibration: a level's node budget and move choices differ from v41's, so a level may feel stronger or
+  weaker than the same number did. The table is final for this release: 200 points apart means the stronger level scores about 76% against the weaker,
+  measured in this engine's own games. The labels are tied to Stockfish 18's limited-strength levels with
+  zero average difference over 1320 to 2500; low labels play stronger than Stockfish's same number
+  and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380 (80 points stronger) and
+  2500 like Stockfish 2365 (135 weaker), and
+  below 1320 the scale rests on this engine's own games. The table and how it was fitted are in
+  `docs/strength/README.md` in the repository. A level is bound by
+  its node budget, not the move time, as in v41, so it plays the same on any phone.
 - **Memory.** Each engine has a 16 MiB hash (v41: 8 MiB), the size the levels are calibrated at. It is
   native memory, not Java heap, so look at "Native" in the Android Studio memory profiler, not "Java". On
   an API 21 emulator, one engine added about 25 MB to the process's peak. Measure on a real phone.

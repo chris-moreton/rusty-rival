@@ -77,7 +77,7 @@ enum Measure {
                 line("level_\(elo): mean \(ms(wall / UInt64(fens.count))) ms, max \(ms(maxWall)) ms, mean nodes \(levelNodes / Int64(fens.count))")
             }
             try engine.clearStrengthLimit()
-            line("peak_footprint_after_levels_kb: \(footprintKB().peak) (levels follow the provisional Elo table)")
+            line("peak_footprint_after_levels_kb: \(footprintKB().peak) (levels follow the final Elo table)")
 
             // A second engine's construction, last, so the peaks above are one engine's.
             t0 = now()

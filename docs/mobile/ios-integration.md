@@ -99,7 +99,14 @@ mate or stalemate returns `.noLegalMove`.
 
 - **Time:** a move time is the search budget, less 50 ms or half the move time, whichever is smaller.
 - **Strength levels** (`setStrengthElo(400...2800)`, kept across `newGame()`): a node budget plus a seeded
-  error model, not a time, so a level plays the same on every device; `stop()` still ends it.
+  error model, not a time, so a level plays the same on every device; `stop()` still ends it. The table is
+  this engine's own calibration, final for this release: 200 points apart means the stronger level scores about 76% against the weaker,
+  measured in this engine's own games. The labels are tied to Stockfish 18's limited-strength levels with
+  zero average difference over 1320 to 2500; low labels play stronger than Stockfish's same number
+  and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380 (80 points stronger) and
+  2500 like Stockfish 2365 (135 weaker), and
+  below 1320 the scale rests on this engine's own games. The table and how it was fitted are in
+  `docs/strength/README.md` in the repository.
   - **Call `newGame()` for every game.** A level's seeded choices come from the game seed, which `newGame()`
     draws afresh; without it every game repeats. As a safety net, a search with a different start FEN,
     or a different first move from the previous search's, also gets a new seed. Takebacks keep it, except that with the engine Black a different first move
