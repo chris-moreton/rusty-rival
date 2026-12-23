@@ -1,7 +1,7 @@
 # rusty-rival-mobile
 
-Rusty Rival as a library inside an app (NET-2197). This crate is the base for the app API (NET-2199) and the
-Android and iOS packages (NET-2204, NET-2205); it is not yet the API the apps call.
+Rusty Rival as a library inside an app (NET-2197): `RivalEngine`, the API the apps call (NET-2199), on top of
+`Engine`, one engine instance. The Android and iOS packages (NET-2204, NET-2205) wrap `RivalEngine`.
 
 ## Layout
 
@@ -59,3 +59,50 @@ CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=rust-lld \
 NNUE on ARM: there is no hand-written NEON. On aarch64 LLVM vectorises the scalar evaluation loop to NEON
 itself (`src/nnue.rs`, NET-320). Rust's `armv7-linux-androideabi` target leaves NEON off by default; whether to
 build armeabi-v7a with `+neon` is decided with measurements in NET-2204.
+
+## The app API: `RivalEngine` (NET-2199)
+
+The same behaviour as the Java engine's `RivalEngine` facade (rivalchess-uci v41.0.0), which the Android app
+uses today:
+
+| Java | Rust |
+|---|---|
+| `new RivalEngine()` | `RivalEngine::new()` (8 MiB hash) or `with_config` |
+| `startSearch(fen, moves, chess960, ms)` | `start_search(fen, &moves, chess960, ms)`, or `start_search_with_callback(..., on_done)` |
+| `Request.stop() / isDone() / await()` | `Request::stop() / is_done() / wait()` |
+| `Result` (status, move, nodes, depth, elapsed, score, isBookMove) | `SearchResult` (same fields; `Status::{Move, Stopped, NoLegalMove}`) |
+| `inspectPosition(fen, moves, chess960)` | `inspect_position(...)` -> `PositionInfo { fen, legal_moves, state: GameState }` |
+| `newGame()`, `setStrengthElo(elo)`, `clearStrengthLimit()` | `new_game()`, `set_strength_elo(elo)`, `clear_strength_limit()` |
+| `setOpeningBook(PolyglotBook.loadDefault())`, `setOpeningBookEnabled`, `isOpeningBookActive`, `setOpeningBookMinElo`, `setOpeningBookSelection` | `set_opening_book(Some(RivalEngine::bundled_book()))`, `set_opening_book_enabled`, `is_opening_book_active`, `set_opening_book_min_elo`, `set_opening_book_selection` |
+| `PolyglotBook.load / fromBytes / movesFor` | `PolyglotBook::load / from_bytes / moves_for` (NET-2201) |
+| `IllegalArgumentException` / `IllegalStateException` / `ExecutionException` | `EngineError::{InvalidFen, IllegalMove, InvalidArgument}` / `Busy` / `Internal` |
+
+The details match Java:
+- One search at a time. Every other call needs the engine to be idle.
+- `start_search` checks the line before it returns, and searches on a worker thread (16 MiB stack) that ends
+  with the request.
+- A stop reaches only its own request. A stop sent before the result is published gives `Stopped` with no move.
+- Move times run from 25 ms to one hour. The search keeps back min(50 ms, half the move time).
+- FEN rules, move-token rules, game-state precedence, insufficient material, repetition (with en passant
+  rights) and the FEN written by `inspect_position` all follow Java.
+
+The opening book behaves as in Java:
+- It is off until a book is set, and stays set and enabled across `new_game`.
+- A book move comes back at once, with `is_book_move`, zero nodes, depth and time, and no score.
+- Only legal book moves are played.
+- The book is never used in Chess960, and never at levels below the minimum Elo (1400 unless changed).
+- Selection is weighted random by default, or `Best`.
+
+`tests/crosscheck.rs` compares `inspect_position` with the Java engine on 1,084 lines. See
+`tools/java-crosscheck/`.
+
+Differences from Java:
+- Both castling spellings are accepted in both modes, as NET-2199 asks:
+  - an orthodox castle written king-takes-rook (`e1h1`) with `chess960` off, which Java rejects;
+  - with `chess960` on, an orthodox spelling that cannot be a king step (`e1g1` with the rook on h1 and
+    nothing between, `e1c1` castling with a b1 rook). Java rejects these too.
+  Where the two spellings could mean different moves (`f1g1` beside a rook on h1), the king step wins, as in Java.
+- The score is given whenever an iteration completed. Java leaves it out when its search was aborted.
+- Strength levels (NET-2200) are not wired in yet. `set_strength_elo` checks and records the level, and
+  searches play at full strength until then. The level already decides book use, as in Java.
+
