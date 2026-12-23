@@ -106,31 +106,34 @@ const fn knot(elo: i32, nodes: u64, temperature_cp: u32, candidates: u8) -> Knot
     }
 }
 
-// PROVISIONAL. These labels are placeholders spread over the public range so
-// that the interface works end to end; no game has measured them. Phase A of
-// the NET-2200 calibration measures the raw rungs (docs/strength/rungs.csv),
-// and the fitted labels replace this table before any level is published.
+// Phase A fit (NET-2200, docs/strength/phase-a/): each knot is a measured rung
+// at label = 400 + its fitted self-play rating (joint Bradley-Terry fit of
+// 25,800 games, rung 1 = 0). The ladder is monotone in rung order: every noisy
+// rung is below every pure one. PROVISIONAL OFFSET AND SCALE: phase B (the
+// Stockfish 18 anchor) sets the final mapping from self-play rating to public
+// Elo; until then rung 1 sits at 400 by convention and labels above 2800 are
+// only reachable as interpolation endpoints.
 const NOISY_KNOTS: [Knot; 10] = [
     knot(400, 300, 300, 16),
-    knot(560, 300, 220, 12),
-    knot(720, 400, 160, 10),
-    knot(880, 500, 120, 8),
-    knot(1040, 700, 90, 7),
-    knot(1200, 1000, 65, 6),
-    knot(1360, 1500, 45, 5),
-    knot(1520, 2000, 30, 4),
-    knot(1680, 3000, 18, 3),
-    knot(1840, 4000, 10, 2),
+    knot(497, 300, 220, 12),
+    knot(647, 400, 160, 10),
+    knot(773, 500, 120, 8),
+    knot(921, 700, 90, 7),
+    knot(1073, 1000, 65, 6),
+    knot(1261, 1500, 45, 5),
+    knot(1458, 2000, 30, 4),
+    knot(1651, 3000, 18, 3),
+    knot(1746, 4000, 10, 2),
 ];
 const PURE_KNOTS: [Knot; 8] = [
-    knot(1904, 1000, 0, 1),
-    knot(2032, 2000, 0, 1),
-    knot(2160, 4000, 0, 1),
-    knot(2288, 8000, 0, 1),
-    knot(2416, 16000, 0, 1),
-    knot(2544, 32000, 0, 1),
-    knot(2672, 64000, 0, 1),
-    knot(2800, 128000, 0, 1),
+    knot(1888, 1000, 0, 1),
+    knot(2127, 2000, 0, 1),
+    knot(2364, 4000, 0, 1),
+    knot(2598, 8000, 0, 1),
+    knot(2814, 16000, 0, 1),
+    knot(3043, 32000, 0, 1),
+    knot(3237, 64000, 0, 1),
+    knot(3411, 128000, 0, 1),
 ];
 
 impl Level {

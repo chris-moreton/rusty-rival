@@ -91,22 +91,21 @@ fn no_level_searches_fewer_than_the_floor() {
 
 #[test]
 fn the_seam_mixes_its_endpoints_per_game_in_proportion() {
-    // Between the last noisy and the first pure knot the level is one of the
-    // two endpoints for the whole game, the pure one in proportion to the
-    // distance travelled across the seam (64 seed slots).
-    let a = Level::from_elo(1841, 0).unwrap();
+    // Between the last noisy knot (1746) and the first pure one (1888) the
+    // level is one of the two endpoints for the whole game, the pure one in
+    // proportion to the distance travelled across the seam (64 seed slots).
     let pure_share = |elo: i32| {
         (0..6400u64)
             .filter(|&s| Level::from_elo(elo, splitmix64(s)).unwrap().is_pure())
             .count() as f64
             / 6400.0
     };
-    assert!(!a.is_pure() || pure_share(1841) < 0.1);
-    let mid = pure_share(1872);
+    assert!(pure_share(1747) < 0.1);
+    let mid = pure_share(1817);
     assert!((0.35..0.65).contains(&mid), "{mid}");
-    assert!(pure_share(1903) > 0.9);
-    assert!(Level::from_elo(1904, 123).unwrap().is_pure());
-    assert!(!Level::from_elo(1840, 123).unwrap().is_pure());
+    assert!(pure_share(1887) > 0.9);
+    assert!(Level::from_elo(1888, 123).unwrap().is_pure());
+    assert!(!Level::from_elo(1746, 123).unwrap().is_pure());
 }
 
 #[test]
@@ -240,4 +239,24 @@ fn choose_move_searches_even_with_time_management_on_and_restores_the_flag() {
     assert!(!r.scan_only && r.depth >= 1, "{r:?}");
     assert!(s.time_management_active, "the caller's flag is restored");
     assert_eq!(r, play(SICILIAN, &level, 7), "same choice as with the flag off");
+}
+
+#[test]
+fn the_phase_b_levels_resolve_to_measured_rungs() {
+    // docs/strength/phase-a/README.md: each anchor level is exactly a rung.
+    for (elo, rung) in [
+        (921, (700, 90, 7)),
+        (1073, (1000, 65, 6)),
+        (1261, (1500, 45, 5)),
+        (1458, (2000, 30, 4)),
+        (1651, (3000, 18, 3)),
+        (1888, (1000, 0, 1)),
+        (2127, (2000, 0, 1)),
+        (2364, (4000, 0, 1)),
+    ] {
+        for seed in [0u64, 1, 99] {
+            let l = Level::from_elo(elo, seed).unwrap();
+            assert_eq!((l.nodes, l.temperature_cp, l.candidates), rung, "{elo}");
+        }
+    }
 }

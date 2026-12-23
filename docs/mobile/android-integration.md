@@ -62,8 +62,9 @@ What can behave differently:
   `chess960`. What the engine returns is unchanged.
 - **Already-compiled code:** Kotlin-only members of the Java engine (`Companion`, `INSTANCE`) do not exist,
   so code compiled against the old jar must be recompiled. Java source compiles as it is.
-- **Strength levels (Elo 400 to 2800):** the same scale, calibrated afresh for this engine against Stockfish's
-  limited-strength levels. A level is a node budget plus a seeded error model, not a time.
+- **Strength levels (Elo 400 to 2800):** the same 400 to 2800 range. A level is a node budget plus a seeded
+  error model, not a time. The levels are still being calibrated for this engine: until a release says the
+  table is final, treat the Elo labels as provisional. This guide is updated when it is.
 - **Hash:** 16 MiB per engine, the Hash the levels are calibrated at. The Java engine used 8 MiB.
 
 ## 3. A move
@@ -144,7 +145,9 @@ Call it while the engine is idle, and cache the result for the displayed positio
   different start FEN, or a different first move from the previous search's, also gets a new seed. Takebacks
   keep it, except that with the engine Black a different first move after taking back the first counts as a
   new game. A game that starts with the same first move as the last one is only new after `newGame()`.
-- **Replaying a game.** `getGameSeed()` returns the game's seed: log it with the game. `setGameSeed(seed)`
+- **Replaying a game.** `getGameSeed()` returns the game's seed: log it with the game. It is 64 bits in a
+  signed `long`, so it may read as negative; store it as a `long`, or as text with `Long.toString` /
+  `Long.parseLong`. `setGameSeed(seed)`
   before replaying the same moves gives the same choices. A replay starts with empty search tables, so a
   long game may part from the original after a few moves; its strength is the same.
 
