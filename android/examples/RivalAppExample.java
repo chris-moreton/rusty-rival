@@ -1,5 +1,8 @@
-// The Java engine's worked example (rivalchess-uci examples/RivalAppExample.java), unchanged:
-// it compiles and runs against this library's Java API (NET-2204). See check-host.sh.
+// Reference code: the Java engine's worked example (rivalchess-uci examples/RivalAppExample.java),
+// unchanged apart from these comments. It uses the main calls of the Java API in order; it does not
+// call close(), which an app must call on each engine when finished with it. Copy what you need
+// into the app and run it off the main thread. The engine is an Android native library, so this does not
+// run on a desktop JVM against the AAR.
 import com.netsensia.rivalchess.api.RivalEngine;
 import com.netsensia.rivalchess.book.PolyglotBook;
 import com.netsensia.rivalchess.engine.rating.GameResult;

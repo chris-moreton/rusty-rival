@@ -2,8 +2,9 @@
 
 This is the short version, for moving an app that uses the Java engine (`rivalchess-uci` v41.0.0, the
 `rivalchess-v41.0.0.jar`) onto the Rusty Rival Android library. The full guide is
-[android-integration.md](android-integration.md); this page lists what you need to do and every difference
-you will see.
+[android-integration.md](https://github.com/chris-moreton/rusty-rival/blob/main/docs/mobile/android-integration.md)
+(in a release, `rival-mobile-X.Y.Z-android-integration.md`); this page lists what you need to do and every
+difference you will see.
 
 In one line: **replace the jar with the AAR, raise minSdk to 21 if it is lower, recompile, and add
 `engine.close()` where the engine's owner is disposed.** The Java API is the same: the same packages,
@@ -22,7 +23,7 @@ release by its title or tag. From it, take:
 |---|---|
 | `rival-mobile-X.Y.Z-android.aar` | the library: Java classes plus the native engine for `arm64-v8a`, `armeabi-v7a` and `x86_64` |
 | `rival-mobile-X.Y.Z-SHA256SUMS.txt` | checksums: `sha256sum -c --ignore-missing rival-mobile-X.Y.Z-SHA256SUMS.txt` (macOS: `shasum -a 256 -c --ignore-missing …`) |
-| `rival-mobile-X.Y.Z-examples.zip` | `RivalAppExample.java`, the Java engine's worked example (unchanged apart from comments), and `LongGameCheck.java`; both run against the AAR |
+| `rival-mobile-X.Y.Z-examples.zip` | reference code to copy into the app, not programs to run on their own: `RivalAppExample.java`, the Java engine's worked example (unchanged apart from comments), and `LongGameCheck.java`, a 600-ply game. The engine is an Android native library, so they run only inside an Android app, not on a desktop JVM |
 | `rival-mobile-X.Y.Z-switching-from-java-engine.md` | this guide |
 | `rival-mobile-X.Y.Z-android-integration.md` | the full guide |
 | `rival-mobile-X.Y.Z-LICENSE.txt`, `…-third-party-notices-android.txt` | the licence and notices (also inside the AAR) |
@@ -32,11 +33,20 @@ release by its title or tag. From it, take:
 1. **Remove the Java engine jar** from `app/libs` and from the build. Both contain
    `com.netsensia.rivalchess.*`, so they cannot be on the classpath together. Check a wildcard such as
    `fileTree(dir: 'libs', include: ['*.jar'])` no longer picks it up.
-2. **Add the AAR once:**
+2. **Put the AAR in `app/libs`** (keeping its file name) **and add it once** in the app module's build
+   file. Groovy (`build.gradle`):
 
    ```groovy
    dependencies {
        implementation files("libs/rival-mobile-X.Y.Z-android.aar")
+   }
+   ```
+
+   Kotlin DSL (`build.gradle.kts`):
+
+   ```kotlin
+   dependencies {
+       implementation(files("libs/rival-mobile-X.Y.Z-android.aar"))
    }
    ```
 
@@ -50,8 +60,9 @@ release by its title or tag. From it, take:
    inside it; that is gone.)
 5. **Android Gradle Plugin: tested with AGP 9.5.3 and Gradle 9.9.4 only.** CI builds a separate app that
    takes the AAR file exactly as above, `implementation(files(...))`, at compileSdk 34 with R8 on, and runs
-   it on API 21 and 34 emulators; the release workflow builds it again from the published AAR file. Older plugins are untested: below AGP 3.0 there is no
-   `implementation` and no Java 8 class-file support, so an app on an old plugin needs upgrading first.
+   it on API 21 and 34 emulators; the release workflow builds it again from the published AAR file. Older
+   plugins are untested: below AGP 3.0 there is no `implementation` and no Java 8 class-file support, so an
+   app on an old plugin needs upgrading first.
 6. **ABIs.** If the app sets `ndk { abiFilters ... }`, include `arm64-v8a` and `armeabi-v7a` for phones,
    and `x86_64` for emulators. There is no 32-bit `x86` library, so use an x86_64 emulator image. An App
    Bundle (or ABI splits) delivers one ABI's library to each device.
@@ -63,8 +74,8 @@ opening book are inside the native library, so there are no assets or Java resou
 
 - **Add nothing for Rusty Rival.** The AAR carries its own consumer keep rules, and CI checks that a
   minified, obfuscated release app works with them (and fails without them).
-- **Remove the old engine's rules,** if the app has any: keeps for `com.netsensia.rivalchess`, Kotlin, or the
-  jar's resources (`rival-h64-sb0688.bin`, `rival-book.bin`). They are no longer needed.
+- **Remove the old engine's rules,** if the app has any: keeps for `com.netsensia.rivalchess`, Kotlin, or
+  the jar's resources (`rival-h64-sb0688.bin`, `rival-book.bin`). They are no longer needed.
 - **Do not strip the native library** (`librusty_rival_ffi.so`), for example with a packaging exclude.
 
 ## 4. The API, call by call
@@ -93,11 +104,20 @@ and the enums' `getEntries()` are gone.
 
 **Things to add to the app**
 
-- **`engine.close()`** frees the native engine at once. Call it when the screen or controller that owns the
-  engine is disposed. Closing twice does nothing; any other engine call after it throws `IllegalStateException`. A
-  search still running when you close completes with the best move so far (`MOVE`), so `stop()` it first
-  if you want `STOPPED`. An engine you never close is freed when it is garbage-collected, but don't rely on
-  that.
+- **`engine.close()`: new, and the app must call it.** v41 had no `close()`; this engine holds native
+  memory, so call `close()` on each engine when the app is finished with it, for example when the screen or
+  controller that owns it is disposed:
+
+  ```java
+  engine.close();   // e.g. in onDestroy(), or wherever the engine's owner is torn down
+  ```
+
+  It frees the native engine at once. Closing twice does nothing; any other engine call after it throws
+  `IllegalStateException`. A search still running when you close completes with the best move so far
+  (`MOVE`), so `stop()` it first if you want `STOPPED`. If that search has a `SearchCallback`, the callback
+  still runs once, on the engine's worker thread, after `close()`: ignore a result that arrives once the
+  screen or owner is gone (for example, check a `destroyed` flag before touching the UI). An engine you
+  never close is freed when it is garbage-collected, but don't rely on that.
 - **`PolyglotBook.close()`** frees a book you loaded yourself. Engines already using it keep their own
   reference, so closing it never breaks a running game. `loadDefault()`'s shared book ignores `close()`.
 
@@ -107,14 +127,14 @@ and the enums' `getEntries()` are gone.
   strength is not the same.
 - **Elo levels.** The same 400 to 2800 range and the same calls, but the levels are this engine's own
   calibration: a level's node budget and move choices differ from v41's, so a level may feel stronger or
-  weaker than the same number did. The table is final for this release: 200 points apart means the stronger level scores about 76% against the weaker,
-  measured in this engine's own games. The labels are tied to Stockfish 18's limited-strength levels with
-  zero average difference over 1320 to 2500; low labels play stronger than Stockfish's same number
-  and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380 (80 points stronger) and
-  2500 like Stockfish 2365 (135 weaker), and
-  below 1320 the scale rests on this engine's own games. The table and how it was fitted are in
-  `docs/strength/README.md` in the repository. A level is bound by
-  its node budget, not the move time, as in v41, so it plays the same on any phone.
+  weaker than the same number did. The table is final for this release: 200 points apart means the stronger
+  level scores about 76% against the weaker, measured in this engine's own games. The labels are tied to
+  Stockfish 18's limited-strength levels with zero average difference over 1320 to 2500; low labels play
+  stronger than Stockfish's same number and high labels weaker, more so towards the ends: 1300 plays like
+  Stockfish 1380 (80 points stronger) and 2500 like Stockfish 2365 (135 weaker), and below 1320 the scale
+  rests on this engine's own games. The table and how it was fitted are in `docs/strength/README.md` in the
+  repository. A level is bound by its node budget, not the move time, as in v41, so it plays the same on any
+  phone.
 - **Memory.** Each engine has a 16 MiB hash (v41: 8 MiB), the size the levels are calibrated at. It is
   native memory, not Java heap, so look at "Native" in the Android Studio memory profiler, not "Java". On
   an API 21 emulator, one engine added about 25 MB to the process's peak. Measure on a real phone.
@@ -174,6 +194,7 @@ moves. The seed is 64 bits in a signed `long`, so it may be negative. Store it a
 
 ```java
 RivalEngine engine = new RivalEngine();                // off the main thread
+List<String> moves = new ArrayList<>();                // the game so far, e.g. moves.add("e2e4")
 engine.setOpeningBook(PolyglotBook.loadDefault());     // Rival's Lichess book, as in v41
 engine.newGame();
 engine.setStrengthElo(1200);                           // or clearStrengthLimit() for full strength
@@ -196,8 +217,11 @@ engine.close();                                        // when the owner is disp
 
 1. Build the app's release variant (minified) and play a game at full strength and at a level, with the book
    on.
-2. Run `RivalAppExample.java` from the examples zip if you want a known-good reference for every call.
-3. Watch the log for `UnsatisfiedLinkError`. It means the device's ABI was filtered out (section 2, step 6) or the
-   native library was stripped (section 3).
+2. For a known-good reference for the main calls (a level, a search, the book, a position check and the
+   rating), compare the app's code with `RivalAppExample.java` from the examples zip. It does not call
+   `close()`, which the app must add (section 5). To run it, copy its body into the app (off the main
+   thread); it cannot run on a desktop JVM.
+3. Watch the log for `UnsatisfiedLinkError`. It means the device's ABI was filtered out (section 2, step 6)
+   or the native library was stripped (section 3).
 
 Questions go to Chris.

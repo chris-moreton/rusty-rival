@@ -1,7 +1,8 @@
 # Using Rusty Rival from the Android app
 
 Moving from the Java engine (v41.0.0)? Start with the short checklist,
-[switching-from-java-engine.md](switching-from-java-engine.md).
+[switching-from-java-engine.md](https://github.com/chris-moreton/rusty-rival/blob/main/docs/mobile/switching-from-java-engine.md)
+(in a release, `rival-mobile-<version>-switching-from-java-engine.md`).
 
 Rusty Rival replaces the Java engine (`rivalchess-uci`, `rival.jar`). It comes as one AAR,
 `rival-mobile-<version>-android.aar`. The AAR has the **same Java API** as the Java engine:
@@ -15,13 +16,20 @@ So the app's engine code compiles unchanged. Underneath, the classes call the Ru
 
 ## 1. Adding the library
 
-1. Take `rival-mobile-<version>-android.aar` from the release, along with `rival-mobile-<version>-SHA256SUMS.txt` to check it.
+1. Take `rival-mobile-<version>-android.aar` from the release, along with
+   `rival-mobile-<version>-SHA256SUMS.txt` to check it.
 2. Remove the Java engine's jar from `app/libs` and from the build. The two contain the same class names.
 3. Put the AAR in `app/libs` and depend on it once:
 
    ```groovy
    dependencies {
-       implementation files("libs/rival-mobile-<version>-android.aar")
+       implementation files("libs/rival-mobile-<version>-android.aar")      // build.gradle
+   }
+   ```
+
+   ```kotlin
+   dependencies {
+       implementation(files("libs/rival-mobile-<version>-android.aar"))     // build.gradle.kts
    }
    ```
 
@@ -67,11 +75,11 @@ What can behave differently:
 - **Already-compiled code:** Kotlin-only members of the Java engine (`Companion`, `INSTANCE`) do not exist,
   so code compiled against the old jar must be recompiled. Java source compiles as it is.
 - **Strength levels (Elo 400 to 2800):** the same 400 to 2800 range. A level is a node budget plus a seeded
-  error model, not a time. The table is this engine's own calibration, final for this release: 200 points apart means the stronger level scores about 76% against the weaker,
-  measured in this engine's own games. The labels are tied to Stockfish 18's limited-strength levels with
-  zero average difference over 1320 to 2500; low labels play stronger than Stockfish's same number
-  and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380 (80 points stronger) and
-  2500 like Stockfish 2365 (135 weaker), and
+  error model, not a time. The table is this engine's own calibration, final for this release: 200 points
+  apart means the stronger level scores about 76% against the weaker, measured in this engine's own games.
+  The labels are tied to Stockfish 18's limited-strength levels with zero average difference over 1320 to
+  2500; low labels play stronger than Stockfish's same number and high labels weaker, more so towards the
+  ends: 1300 plays like Stockfish 1380 (80 points stronger) and 2500 like Stockfish 2365 (135 weaker), and
   below 1320 the scale rests on this engine's own games. The table and how it was fitted are in
   `docs/strength/README.md` in the repository.
 - **Hash:** 16 MiB per engine, the Hash the levels are calibrated at. The Java engine used 8 MiB.
@@ -209,8 +217,11 @@ timeouts.
 
 ## 10. Checking an integration
 
-`rival-mobile-<version>-examples.zip` contains `RivalAppExample.java`, the Java engine's worked example
-unchanged. It compiles and runs against the AAR's API.
+`rival-mobile-<version>-examples.zip` holds reference code to copy into the app: `RivalAppExample.java`,
+the Java engine's worked example (unchanged apart from comments), which uses the main calls in order
+(it does not call `close()`; see section 5), and
+`LongGameCheck.java`, a 600-ply game. They compile against the AAR's API, but the engine is an Android
+native library, so they run only inside an Android app (off the main thread), not on a desktop JVM.
 
 ## 11. Licence
 

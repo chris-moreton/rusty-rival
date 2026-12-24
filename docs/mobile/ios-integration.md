@@ -1,14 +1,15 @@
 # Using Rusty Rival from an iOS app
 
 Rusty Rival comes as a Swift package, `RustyRival`, with the engine in a binary XCFramework. The API behaves
-like the Android library's and the Java engine's `RivalEngine`, written as Swift: errors are Swift errors, and
-searches are async or use completion handlers.
+like the Android library's and the Java engine's `RivalEngine`, written as Swift: errors are Swift errors,
+and searches are async or use completion handlers.
 
 ## 1. Adding the package
 
 Requirements: **Xcode 16** or later, **iOS 13** or later (the package also builds for macOS 11 and later).
 
-1. Take `rival-mobile-<version>-swift-package.zip` from the release and check it against `rival-mobile-<version>-SHA256SUMS.txt`.
+1. Take `rival-mobile-<version>-swift-package.zip` from the release and check it against
+   `rival-mobile-<version>-SHA256SUMS.txt`.
 2. Unzip it into the project, for example as `Vendor/RustyRival`.
 3. In Xcode, choose **File > Add Package Dependencies… > Add Local…**, select that folder, and add the
    `RustyRival` library to the app target.
@@ -21,8 +22,8 @@ The package is the Swift sources, `Package.swift` and `RustyRivalFFI.xcframework
 
 The network and the opening book are compiled into the library, so there are no resources to bundle.
 
-If you would rather depend on the XCFramework alone, use `rival-mobile-<version>-ios-xcframework.zip`. Its SwiftPM
-checksum is in the `.swiftpm-checksum` file, for a `binaryTarget(url:checksum:)`.
+If you would rather depend on the XCFramework alone, use `rival-mobile-<version>-ios-xcframework.zip`. Its
+SwiftPM checksum is in the `.swiftpm-checksum` file, for a `binaryTarget(url:checksum:)`.
 
 App Store:
 
@@ -100,17 +101,16 @@ mate or stalemate returns `.noLegalMove`.
 - **Time:** a move time is the search budget, less 50 ms or half the move time, whichever is smaller.
 - **Strength levels** (`setStrengthElo(400...2800)`, kept across `newGame()`): a node budget plus a seeded
   error model, not a time, so a level plays the same on every device; `stop()` still ends it. The table is
-  this engine's own calibration, final for this release: 200 points apart means the stronger level scores about 76% against the weaker,
-  measured in this engine's own games. The labels are tied to Stockfish 18's limited-strength levels with
-  zero average difference over 1320 to 2500; low labels play stronger than Stockfish's same number
-  and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380 (80 points stronger) and
-  2500 like Stockfish 2365 (135 weaker), and
-  below 1320 the scale rests on this engine's own games. The table and how it was fitted are in
-  `docs/strength/README.md` in the repository.
+  this engine's own calibration, final for this release: 200 points apart means the stronger level scores
+  about 76% against the weaker, measured in this engine's own games. The labels are tied to Stockfish 18's
+  limited-strength levels with zero average difference over 1320 to 2500; low labels play stronger than
+  Stockfish's same number and high labels weaker, more so towards the ends: 1300 plays like Stockfish 1380
+  (80 points stronger) and 2500 like Stockfish 2365 (135 weaker), and below 1320 the scale rests on this
+  engine's own games. The table and how it was fitted are in `docs/strength/README.md` in the repository.
   - **Call `newGame()` for every game.** A level's seeded choices come from the game seed, which `newGame()`
-    draws afresh; without it every game repeats. As a safety net, a search with a different start FEN,
-    or a different first move from the previous search's, also gets a new seed. Takebacks keep it, except that with the engine Black a different first move
-    after taking back the first counts as a new game.
+    draws afresh; without it every game repeats. As a safety net, a search with a different start FEN, or a
+    different first move from the previous search's, also gets a new seed. Takebacks keep it, except that
+    with the engine Black a different first move after taking back the first counts as a new game.
   - **Replaying a game:** log `engine.gameSeed` with the game; `setGameSeed(_:)` before the same moves gives
     the same choices (from empty search tables, so a long game may part from the original; its strength is
     the same).
