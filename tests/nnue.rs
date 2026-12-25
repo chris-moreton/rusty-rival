@@ -1,3 +1,4 @@
+#![cfg(not(feature = "kb4"))]
 // NET-1445: explicit scale for this diagnostic build, fixed before testing.
 const TEST_EVAL_SCALE: i32 = 575;
 

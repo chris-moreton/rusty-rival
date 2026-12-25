@@ -29,6 +29,10 @@ pub mod move_constants;
 pub mod move_scores;
 pub mod moves;
 pub mod mvm_test_fens;
+#[cfg(not(feature = "kb4"))]
+pub mod nnue;
+#[cfg(feature = "kb4")]
+#[path = "nnue_kb4.rs"]
 pub mod nnue;
 pub mod perft;
 pub mod piece_square_tables;

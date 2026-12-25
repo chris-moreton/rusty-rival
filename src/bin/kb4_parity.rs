@@ -1,0 +1,30 @@
+//! Parity dump for the experimental king-bucket net (NET-2174).
+//! Usage: kb4_parity NET.bin < fens.txt
+//! Prints one line per FEN: cp, then the sorted features of each perspective.
+use rusty_rival::{
+    fen::get_position,
+    nnue::{debug_features, Accumulator, NnueNetwork},
+};
+use std::io::{self, BufRead};
+
+fn main() {
+    let path = std::env::args().nth(1).expect("usage: kb4_parity NET.bin < fens");
+    let net = NnueNetwork::from_bytes(&std::fs::read(path).expect("read net"));
+    for line in io::stdin().lock().lines() {
+        let fen = line.unwrap();
+        if fen.trim().is_empty() {
+            continue;
+        }
+        let p = get_position(&fen);
+        let mut acc = Accumulator::new();
+        acc.compute(&net, &p);
+        let count: u32 = p.pieces.iter().map(|x| x.all_pieces_bitboard.count_ones()).sum();
+        let f = |v: Vec<usize>| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+        println!(
+            "{} {} {}",
+            net.evaluate(&acc, p.mover, count),
+            f(debug_features(&p.pieces, 0)),
+            f(debug_features(&p.pieces, 1))
+        );
+    }
+}
