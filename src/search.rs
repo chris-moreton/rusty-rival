@@ -27,7 +27,15 @@ pub fn make_move_nnue(position: &mut Position, mv: Move, search_state: &mut Sear
 
 #[inline(always)]
 pub fn make_move_nnue_c960<const C960: bool>(position: &mut Position, mv: Move, search_state: &mut SearchState) -> UnmakeInfo {
-    let unmake = make_move_in_place_c960::<C960>(position, mv);
+    let unmake = if search_state.correction.enabled() {
+        search_state.correction.before_move(position);
+        let before = position.pieces;
+        let unmake = make_move_in_place_c960::<C960>(position, mv);
+        search_state.correction.after_move(&before, position, mv);
+        unmake
+    } else {
+        make_move_in_place_c960::<C960>(position, mv)
+    };
     if search_state.use_nnue {
         search_state.nnue_ply += 1;
         search_state.nnue_pieces[search_state.nnue_ply] = position.pieces;
@@ -49,6 +57,9 @@ pub fn unmake_move_nnue(position: &mut Position, mv: Move, unmake: &UnmakeInfo, 
 #[inline(always)]
 pub fn unmake_move_nnue_c960<const C960: bool>(position: &mut Position, mv: Move, unmake: &UnmakeInfo, search_state: &mut SearchState) {
     unmake_move_c960::<C960>(position, mv, unmake);
+    if search_state.correction.enabled() {
+        search_state.correction.unmake();
+    }
     if search_state.use_nnue {
         search_state.nnue_ply -= 1;
     }
@@ -490,6 +501,7 @@ pub fn iterative_deepening_c960<const C960: bool>(
     start_depth: u8,
 ) -> Move {
     debug_assert_eq!(position.castling_960, C960);
+    search_state.correction.begin_root(position);
     search_state.start_time = Instant::now();
     search_state.budget_origin = search_state.start_time;
     search_state.last_completed_depth = 0;
@@ -1019,6 +1031,7 @@ pub fn clear_history_table(search_state: &mut SearchState) {
 
     // Clear eval-correction tables (they persist across searches otherwise -
     // the EMA re-converges within a game but must not leak between games)
+    search_state.correction.clear();
     for side in search_state.correction_history.iter_mut() {
         side.fill(0);
     }
@@ -1466,7 +1479,11 @@ pub fn search_c960<const C960: bool>(
     } else {
         // Correction history is re-applied on every read rather than cached, so
         // a stale correction from an earlier search can never be resurrected.
-        raw_static_eval + eval_correction(position, search_state)
+        if search_state.correction.enabled() {
+            crate::correction::corrected(raw_static_eval, search_state.correction.value(position))
+        } else {
+            raw_static_eval + eval_correction(position, search_state)
+        }
     };
     search_state.eval_stack[ply as usize] = lazy_eval;
 
@@ -1525,6 +1542,9 @@ pub fn search_c960<const C960: bool>(
 
     if excluded_move == 0 && !on_null_move && scouting && depth >= tune::NULL_MOVE_MIN_DEPTH() && null_move_material(position) && !in_check
     {
+        if search_state.correction.enabled() {
+            search_state.correction.push_null(position);
+        }
         let old_ep = make_null_move(position);
         let old_repetition_history_start = search_state.repetition_history_start;
         search_state.repetition_history_start = search_state.history.len();
@@ -1550,6 +1570,9 @@ pub fn search_c960<const C960: bool>(
 
         search_state.repetition_history_start = old_repetition_history_start;
         unmake_null_move(position, old_ep);
+        if search_state.correction.enabled() {
+            search_state.correction.unmake();
+        }
 
         if is_stopped(&search_state.stop) {
             return (pv_single(0), 0);
@@ -2467,7 +2490,27 @@ pub fn search_c960<const C960: bool>(
 
     // Eval-correction update: exact scores always teach; a fail-low only
     // teaches when it lands below the static eval (usable upper bound)
-    if excluded_move == 0 && !in_check && legal_move_count > 0 && best_pathscore.1.abs() < MATE_START {
+    if search_state.correction.enabled() {
+        let best = best_pathscore.0[0];
+        let sample = crate::correction::Sample {
+            bound: if hash_flag == Exact {
+                crate::correction::Bound::Exact
+            } else {
+                crate::correction::Bound::Upper
+            },
+            depth: real_depth,
+            score: best_pathscore.1,
+            raw: raw_static_eval,
+            corrected: lazy_eval,
+            in_check,
+            stopped: is_stopped(&search_state.stop),
+            excluded: excluded_move != 0,
+            legal: legal_move_count > 0,
+            capture: best != 0 && captured_piece_value(position, best) != 0,
+            promotion: best & PROMOTION_FULL_MOVE_MASK != 0,
+        };
+        search_state.correction.train(position, sample);
+    } else if excluded_move == 0 && !in_check && legal_move_count > 0 && best_pathscore.1.abs() < MATE_START {
         let best_move = best_pathscore.0[0];
         let usable_bound = hash_flag == Exact || best_pathscore.1 < lazy_eval;
         if usable_bound && (best_move == 0 || captured_piece_value(position, best_move) == 0) {
@@ -2861,7 +2904,22 @@ fn cutoff_unmake<const C960: bool>(
 
     // A quiet fail-high above the static eval is a usable lower-bound signal
     // for the eval-correction table
-    if static_eval != -Score::MAX && captured_value == 0 && best_pathscore.1 > static_eval && best_pathscore.1.abs() < MATE_START {
+    if search_state.correction.enabled() {
+        let sample = crate::correction::Sample {
+            bound: crate::correction::Bound::Lower,
+            depth,
+            score: best_pathscore.1,
+            raw: raw_static_eval,
+            corrected: static_eval,
+            in_check: static_eval == -Score::MAX,
+            stopped: is_stopped(&search_state.stop),
+            excluded: excluded_move != 0,
+            legal: true,
+            capture: captured_value != 0,
+            promotion: m & PROMOTION_FULL_MOVE_MASK != 0,
+        };
+        search_state.correction.train(position, sample);
+    } else if static_eval != -Score::MAX && captured_value == 0 && best_pathscore.1 > static_eval && best_pathscore.1.abs() < MATE_START {
         update_correction_history(position, search_state, depth, best_pathscore.1, static_eval);
     }
     best_pathscore

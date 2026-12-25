@@ -1258,6 +1258,8 @@ option name UCI_AnalyseMode type check default false
 option name UCI_LimitStrength type check default false
 option name UCI_Elo type spin default 1600 min 400 max 2800
 option name Rival_LimitParams type string default auto
+option name CorrectionMode type combo default off var off var pawn var all
+option name CorrectionQsearch type check default false
 option name Rival_LimitSeed type spin default 0 min 0 max 2147483647
 {}uciok",
         env!("CARGO_PKG_VERSION"),
@@ -1295,6 +1297,35 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
     } else {
         let option = parts[2].to_lowercase();
         match option.as_str() {
+            "correctionmode" | "correctionqsearch" => {
+                use crate::correction::Mode;
+                if parts.len() != 5 || parts[3] != "value" {
+                    return Left("usage: setoption name CorrectionMode/CorrectionQsearch value <value>".into());
+                }
+                let mut mode = search_state.correction.mode;
+                let mut q = search_state.correction.qsearch;
+                if option == "correctionmode" {
+                    mode = match parts[4] {
+                        "off" => Mode::Off,
+                        "pawn" => Mode::Pawn,
+                        "all" => Mode::All,
+                        _ => return Left("CorrectionMode: off, pawn or all".into()),
+                    };
+                } else {
+                    q = match parts[4] {
+                        "true" => true,
+                        "false" => false,
+                        _ => return Left("CorrectionQsearch: true or false".into()),
+                    };
+                }
+                if search_state.correction.configure(mode, q) {
+                    search_state.hash_table.clear();
+                    clear_history_table(search_state);
+                    clear_countermoves(search_state);
+                    clear_killers(search_state);
+                }
+                Right(None)
+            }
             "hash" => {
                 if parts.len() == 5 && parts[3] == "value" {
                     match parts[4].parse::<usize>() {

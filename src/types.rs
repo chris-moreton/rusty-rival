@@ -618,6 +618,7 @@ pub struct SearchState {
     pub capture_history: [[[i16; 64]; 6]; 6],                 // [attacker_piece_6][victim_piece_6][to_square]
     pub ply_move: [Move; MAX_DEPTH as usize],                 // Track move at each ply for countermove lookup
     pub eval_stack: [Score; MAX_DEPTH as usize],              // Static eval per ply (-Score::MAX when in check)
+    pub correction: crate::correction::Correction,
     pub correction_history: Box<[[i16; CORRECTION_HISTORY_SIZE]; 2]>, // [side][pawn_key % SIZE] -> eval correction
     pub history_moves: Box<[[[HistoryScore; 64]; 64]; 12]>,
     pub nodes: u64,
@@ -814,10 +815,15 @@ impl SearchState {
     /// followup_history, capture_history, countermoves and correction_history.
     /// NOT killers - see the note in the body.
     pub fn absorb_learned_tables(&mut self, from: &mut SearchState) {
+        // Options may have changed while an old UCI worker was finishing.
+        if !self.correction.compatible(&from.correction) {
+            return;
+        }
         std::mem::swap(&mut self.history_moves, &mut from.history_moves);
         std::mem::swap(&mut self.countermove_history, &mut from.countermove_history);
         std::mem::swap(&mut self.followup_history, &mut from.followup_history);
         std::mem::swap(&mut self.correction_history, &mut from.correction_history);
+        self.correction.absorb(&mut from.correction);
         self.countermoves = from.countermoves;
         self.capture_history = from.capture_history;
         // killer_moves and mate_killer are deliberately NOT merged. Absorbing
@@ -886,6 +892,7 @@ impl SearchState {
             capture_history: self.capture_history,
             ply_move: self.ply_move,
             eval_stack: self.eval_stack,
+            correction: self.correction.clone(),
             correction_history: storage.correction,
             history_moves: storage.history,
             nodes: self.nodes,
@@ -1081,6 +1088,7 @@ fn search_state_with_hash_table(hash_table: SharedHashTable) -> SearchState {
         capture_history: [[[0; 64]; 6]; 6],
         ply_move: [0; MAX_DEPTH as usize],
         eval_stack: [-Score::MAX; MAX_DEPTH as usize],
+        correction: crate::correction::Correction::default(),
         correction_history: Box::new([[0; CORRECTION_HISTORY_SIZE]; 2]),
         history_moves: Box::new([[[0; 64]; 64]; 12]),
         nodes: 0,
@@ -1502,6 +1510,39 @@ mod worker_buffer_tests {
         assert_eq!(new.thread_id, 23);
         assert!(new.worker_buffers.is_empty());
         assert!(master.worker_buffers.is_empty());
+    }
+
+    #[test]
+    fn recycled_worker_uses_current_private_correction() {
+        use crate::correction::{Bound, Mode, Sample};
+        let p = crate::fen::get_position(crate::move_constants::START_POS);
+        let mut master = default_search_state();
+        master.limit_worker_buffers(1);
+        master.correction.configure(Mode::All, false);
+        let mut old = master.clone_for_uci_worker();
+        old.correction.train(
+            &p,
+            Sample {
+                bound: Bound::Exact,
+                depth: 10,
+                score: 100,
+                raw: 0,
+                corrected: 0,
+                in_check: false,
+                stopped: false,
+                excluded: false,
+                legal: true,
+                capture: false,
+                promotion: false,
+            },
+        );
+        assert!(old.correction.entries(&p)[0] > 0);
+        master.worker_buffers.push(WorkerBuffers::take(old));
+        master.correction.configure(Mode::Pawn, true);
+        let new = master.clone_for_uci_worker();
+        assert_eq!(new.correction.mode, Mode::Pawn);
+        assert!(new.correction.qsearch);
+        assert_eq!(new.correction.entries(&p), [0; 6]);
     }
 
     #[test]
