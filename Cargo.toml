@@ -27,6 +27,7 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
+correction-diagnostics = []
 # Everything the desktop UCI engine needs. Library users that embed the engine
 # (the mobile crate) turn default features off and get the search, evaluation
 # and move generation alone: no Syzygy (and so no GPL `shakmaty` crates), no
