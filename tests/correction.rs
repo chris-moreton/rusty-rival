@@ -3,7 +3,10 @@ use rusty_rival::evaluate::evaluate_position;
 use rusty_rival::fen::get_position;
 use rusty_rival::moves::{generate_moves, is_check};
 use rusty_rival::search::{make_move_nnue, search, unmake_move_nnue, MATE_START, MAX_WINDOW};
-use rusty_rival::types::{default_search_state, default_uci_state, BoundType, HashEntry, Position, SearchState};
+#[cfg(feature = "uci")]
+use rusty_rival::types::default_uci_state;
+use rusty_rival::types::{default_search_state, BoundType, HashEntry, Position, SearchState};
+#[cfg(feature = "uci")]
 use rusty_rival::uci::run_command_sync;
 use rusty_rival::utils::hydrate_move_from_algebraic_move;
 const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -263,6 +266,8 @@ fn qsearch_reads_without_learning_and_respects_check() {
         assert_eq!(s.correction.entries(&p), e);
     }
 }
+// Uses the UCI command layer, which the mobile (no-default-features) build does not have.
+#[cfg(feature = "uci")]
 #[test]
 fn configuration_newgame_and_stale_worker() {
     let p = get_position(START);
@@ -349,6 +354,8 @@ fn context_uses_promoted_piece_and_actual_castle_destination() {
     }
 }
 
+// Uses the UCI command layer, which the mobile (no-default-features) build does not have.
+#[cfg(feature = "uci")]
 #[test]
 fn release_defaults_are_active_all_with_qsearch_and_options_still_work() {
     let p = get_position(START);
