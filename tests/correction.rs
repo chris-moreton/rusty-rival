@@ -354,6 +354,19 @@ fn context_uses_promoted_piece_and_actual_castle_destination() {
     }
 }
 
+// The library default, checked without the UCI layer so the mobile build tests it too.
+#[test]
+fn library_default_is_all_with_qsearch_and_a_learner() {
+    let p = get_position(START);
+    assert_eq!(Mode::default(), Mode::All);
+    let mut s = default_search_state();
+    assert_eq!(s.correction.mode, Mode::All);
+    assert!(s.correction.qsearch);
+    assert_eq!(s.correction.entries(&p), [0; 6]);
+    // An enabled mode without an allocated learner would panic here.
+    s.correction.train(&p, sample());
+    assert!(s.correction.entries(&p)[..4].iter().all(|&x| x > 0));
+}
 // Uses the UCI command layer, which the mobile (no-default-features) build does not have.
 #[cfg(feature = "uci")]
 #[test]
