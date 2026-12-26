@@ -1258,8 +1258,8 @@ option name UCI_AnalyseMode type check default false
 option name UCI_LimitStrength type check default false
 option name UCI_Elo type spin default 1600 min 400 max 2800
 option name Rival_LimitParams type string default auto
-option name CorrectionMode type combo default off var off var pawn var all
-option name CorrectionQsearch type check default false
+option name CorrectionMode type combo default all var off var pawn var all
+option name CorrectionQsearch type check default true
 option name Rival_LimitSeed type spin default 0 min 0 max 2147483647
 {}uciok",
         env!("CARGO_PKG_VERSION"),

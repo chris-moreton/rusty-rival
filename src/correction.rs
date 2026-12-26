@@ -10,9 +10,9 @@ const FEATURES: usize = 768;
 const LIMIT: i64 = 1024;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
-    #[default]
     Off,
     Pawn,
+    #[default]
     All,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,12 +86,27 @@ struct Learner {
     #[cfg(feature = "correction-diagnostics")]
     diagnostic: Diagnostic,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Correction {
     pub mode: Mode,
     pub qsearch: bool,
     epoch: u64,
     learner: Option<Box<Learner>>,
+}
+
+impl Default for Correction {
+    fn default() -> Self {
+        let mut correction = Self {
+            mode: Mode::default(),
+            qsearch: true,
+            epoch: 0,
+            learner: None,
+        };
+        // Allocate the same zeroed private learner as an explicit all + qsearch
+        // configuration. Library and UCI searches share these release defaults.
+        correction.clear();
+        correction
+    }
 }
 
 /// Tests, verifier and diagnostics use the same explicit admission description.

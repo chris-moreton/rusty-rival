@@ -348,3 +348,28 @@ fn context_uses_promoted_piece_and_actual_castle_destination() {
         assert_eq!(s.correction.context_indices()[0].unwrap() / 768, feature);
     }
 }
+
+#[test]
+fn release_defaults_are_active_all_with_qsearch_and_options_still_work() {
+    let p = get_position(START);
+    assert_eq!(Mode::default(), Mode::All);
+    let mut s = default_search_state();
+    assert_eq!(s.correction.mode, Mode::All);
+    assert!(s.correction.qsearch);
+    assert_eq!(s.correction.entries(&p), [0; 6]);
+    // An enabled mode without an allocated learner would panic here.
+    s.correction.train(&p, sample());
+    assert!(s.correction.entries(&p)[..4].iter().all(|&x| x > 0));
+    let mut u = default_uci_state();
+    let advertised = run_command_sync(&mut u, &mut s, "uci").right().unwrap().unwrap();
+    assert!(advertised.contains("option name CorrectionMode type combo default all var off var pawn var all"));
+    assert!(advertised.contains("option name CorrectionQsearch type check default true"));
+    for (mode, expected) in [("off", Mode::Off), ("pawn", Mode::Pawn), ("all", Mode::All)] {
+        assert!(!run_command_sync(&mut u, &mut s, &format!("setoption name CorrectionMode value {mode}")).is_left());
+        assert_eq!(s.correction.mode, expected);
+        assert_eq!(s.correction.entries(&p), [0; 6]);
+        assert!(s.correction.qsearch);
+    }
+    assert!(!run_command_sync(&mut u, &mut s, "setoption name CorrectionQsearch value false").is_left());
+    assert!(!s.correction.qsearch);
+}
