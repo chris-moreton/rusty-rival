@@ -80,4 +80,4 @@ zstd = { version = "0.13.3", optional = true }
 cargo-husky = { version = "1", features = ["user-hooks"] }
 
 [workspace]
-members = ["tools/epd-runner", "mobile", "ffi"]
+members = ["tools/epd-runner", "mobile", "ffi", "wasm"]

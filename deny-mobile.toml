@@ -36,6 +36,7 @@ exceptions = [
     { crate = "epd-runner", allow = ["GPL-3.0-or-later"] },
     { crate = "rusty-rival-mobile", allow = ["GPL-3.0-or-later"] },
     { crate = "rusty-rival-ffi", allow = ["GPL-3.0-or-later"] },
+    { crate = "rusty-rival-wasm", allow = ["GPL-3.0-or-later"] },
 ]
 
 [licenses.private]

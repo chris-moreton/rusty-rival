@@ -1,0 +1,20 @@
+[package]
+name = "rusty-rival-wasm"
+# Not a second engine version: the module reports rusty_rival::VERSION.
+version = "0.1.0"
+edition = "2021"
+description = "Rusty Rival for web pages: the engine as a WebAssembly module with a small text command interface"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "rusty_rival_wasm"
+# cdylib: the .wasm module (target wasm32-wasip1); rlib: the host tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# No third-party crates: the same dependency tree as the mobile library
+# (deny-mobile.toml), and no wasm-bindgen. The page talks to the module
+# through the C ABI in src/lib.rs.
+rusty-rival = { path = "..", default-features = false }
+rusty-rival-mobile = { path = "../mobile" }

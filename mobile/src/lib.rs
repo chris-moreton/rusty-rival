@@ -25,6 +25,8 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+// Unused on WebAssembly outside the tests: no threads there.
+#[cfg_attr(target_family = "wasm", allow(unused_imports))]
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -54,6 +56,7 @@ pub const DEFAULT_HASH_MB: usize = 16;
 pub const MAX_HASH_MB: usize = 1024;
 
 /// Stack for the search thread, as the UCI binary gives its search threads.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) const SEARCH_STACK_BYTES: usize = 16 * 1024 * 1024;
 
 /// Deepest search the engine runs, as for UCI `go` without a depth.
@@ -329,9 +332,17 @@ fn check_limits(limits: &SearchLimits) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// Runs `f` on a new thread with the search stack and waits for it. A panic in
-/// `f` becomes `EngineError::Internal`.
+/// Runs `f` on a new thread with the search stack and waits for it (on
+/// WebAssembly: on the calling thread). A panic in `f` becomes
+/// `EngineError::Internal`, except on WebAssembly: `wasm32-wasip1` builds
+/// with `panic = "abort"`, so `catch_unwind` catches nothing there and a
+/// panic traps the module instance. The host must load a new instance.
 fn on_engine_thread<'a, T: Send + 'a>(f: impl FnOnce() -> T + Send + 'a) -> Result<T, EngineError> {
+    // WebAssembly has no threads here: run on the calling thread, whose stack
+    // the module is linked with at search size.
+    #[cfg(target_family = "wasm")]
+    return catch_unwind(AssertUnwindSafe(f)).map_err(|panic| EngineError::Internal(panic_message(panic.as_ref())));
+    #[cfg(not(target_family = "wasm"))]
     thread::scope(|scope| {
         let handle = thread::Builder::new()
             .name("rusty-rival".to_string())

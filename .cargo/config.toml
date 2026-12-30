@@ -23,3 +23,10 @@ rustflags = ["-C", "target-cpu=native", "-C", "link-args=-Wl,--stack,8388608"]
 
 [target.i686-pc-windows-gnu]
 rustflags = ["-C", "target-cpu=native", "-C", "link-args=-Wl,--stack,8388608"]
+
+# WebAssembly (the wasm crate, for web pages). The module has one thread, so
+# the search runs on the caller's stack: link it at the size the desktop and
+# mobile builds give their search threads. SIMD128 lets LLVM vectorise the
+# NNUE loops; every current browser has it.
+[target.wasm32-wasip1]
+rustflags = ["-C", "target-feature=+simd128,+bulk-memory", "-C", "link-arg=-zstack-size=16777216"]

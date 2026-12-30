@@ -15,13 +15,17 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+// Unused on WebAssembly outside the tests: no threads there.
+#[cfg_attr(target_family = "wasm", allow(unused_imports))]
 use std::thread;
 
 use rusty_rival::book::{book_allowed, BookSelection, PolyglotBook, DEFAULT_BOOK_MIN_ELO};
 use rusty_rival::utils::format_uci_score;
 
 use crate::position::{self, GameState};
-use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, StrengthLimit, SEARCH_STACK_BYTES};
+#[cfg(not(target_family = "wasm"))]
+use crate::SEARCH_STACK_BYTES;
+use crate::{Engine, EngineConfig, EngineError, Finish, SearchLimits, StrengthLimit};
 use rusty_rival::strength::{game_seed, Level};
 
 /// Shortest move time the API accepts, in milliseconds (Java `MIN_SEARCH_MILLIS`).
@@ -547,68 +551,95 @@ impl RivalEngine {
 
         let shared = self.shared.clone();
         let worker_job = job.clone();
-        let spawned = thread::Builder::new()
-            .name("rival-search".to_string())
-            .stack_size(SEARCH_STACK_BYTES)
-            .spawn(move || {
-                let stop = worker_job.stop.clone();
-                let mut publisher = Publisher {
-                    shared,
-                    job: worker_job,
-                    engine,
-                    published: false,
-                    on_done,
+        // The request's work: on a worker thread with the search stack, or,
+        // where there are no threads (WebAssembly), on the calling thread.
+        let work = move || {
+            let stop = worker_job.stop.clone();
+            let mut publisher = Publisher {
+                shared,
+                job: worker_job,
+                engine,
+                published: false,
+                on_done,
+            };
+            // Everything that could fail runs inside catch_unwind, and the
+            // result is published after it, so the app's callback never
+            // runs while a panic is unwinding (a panicking callback there
+            // would abort the process). The Publisher's drop stays as the
+            // last resort.
+            let body = catch_unwind(AssertUnwindSafe(|| {
+                let searched = if legal.is_empty() {
+                    Ok(SearchResult::without_move(Status::NoLegalMove))
+                } else if let Some(book_move) = book_move {
+                    Ok(SearchResult {
+                        status: Status::Move,
+                        uci_move: Some(book_move),
+                        is_book_move: true,
+                        ..SearchResult::without_move(Status::Move)
+                    })
+                } else {
+                    publisher
+                        .engine()
+                        .search_here(line.position, line.history, chess960, &limits, stop)
+                        .map(|outcome| to_result(outcome, &legal))
                 };
-                // Everything that could fail runs inside catch_unwind, and the
-                // result is published after it, so the app's callback never
-                // runs while a panic is unwinding (a panicking callback there
-                // would abort the process). The Publisher's drop stays as the
-                // last resort.
-                let body = catch_unwind(AssertUnwindSafe(|| {
-                    let searched = if legal.is_empty() {
-                        Ok(SearchResult::without_move(Status::NoLegalMove))
-                    } else if let Some(book_move) = book_move {
-                        Ok(SearchResult {
-                            status: Status::Move,
-                            uci_move: Some(book_move),
-                            is_book_move: true,
-                            ..SearchResult::without_move(Status::Move)
-                        })
-                    } else {
-                        publisher
-                            .engine()
-                            .search_here(line.position, line.history, chess960, &limits, stop)
-                            .map(|outcome| to_result(outcome, &legal))
-                    };
-                    #[cfg(test)]
-                    if test_panic {
-                        panic!("test: worker panic outside the search");
-                    }
-                    #[cfg(test)]
-                    thread::sleep(std::time::Duration::from_millis(test_delay_ms));
-                    searched
-                }));
-                match body {
-                    Ok(searched) => publisher.publish(searched),
-                    Err(_) => {
-                        // Its tables may be half-written: do not hand this engine back.
-                        publisher.engine = None;
-                        publisher.publish(Err(EngineError::Internal("the search thread failed".to_string())));
-                    }
+                #[cfg(test)]
+                if test_panic {
+                    panic!("test: worker panic outside the search");
                 }
-            });
-        match spawned {
-            Ok(_) => {
-                inner.active = Some(job.clone());
-                Ok(Request {
-                    job,
-                    shared: self.shared.clone(),
-                })
+                #[cfg(test)]
+                thread::sleep(std::time::Duration::from_millis(test_delay_ms));
+                searched
+            }));
+            match body {
+                Ok(searched) => publisher.publish(searched),
+                Err(_) => {
+                    // Its tables may be half-written: do not hand this engine back.
+                    publisher.engine = None;
+                    publisher.publish(Err(EngineError::Internal("the search thread failed".to_string())));
+                }
             }
-            Err(e) => {
-                // The closure, and the engine in it, was dropped; `engine()`
-                // makes a new one on the next call.
-                Err(EngineError::Internal(format!("cannot start the search thread: {}", e)))
+        };
+        // WebAssembly has no threads here: the search runs now, on the
+        // caller's stack (the module is linked with a search-sized stack), and
+        // the request returned is already done. The engine lock is released
+        // first, because publishing the result takes it. A stop cannot arrive
+        // while the search runs, so a request is never `Stopped`.
+        // Two differences from native that callers must know: `on_done`
+        // runs inside this call, before `start` returns (the lock is free
+        // and `active` is cleared by then, so a callback that starts the
+        // next search simply recurses); and the target builds with
+        // `panic = "abort"`, so the `catch_unwind` in `work` catches nothing
+        // and a panic traps the module instead of returning `Internal`.
+        #[cfg(target_family = "wasm")]
+        {
+            inner.active = Some(job.clone());
+            drop(inner);
+            work();
+            Ok(Request {
+                job,
+                shared: self.shared.clone(),
+            })
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let spawned = thread::Builder::new()
+                .name("rival-search".to_string())
+                .stack_size(SEARCH_STACK_BYTES)
+                .spawn(work);
+            match spawned {
+                Ok(_) => {
+                    inner.active = Some(job.clone());
+                    Ok(Request {
+                        job,
+                        shared: self.shared.clone(),
+                    })
+                }
+                Err(e) => {
+                    // The closure, and the engine in it, was dropped; `engine()`
+                    // makes a new one on the next call.
+                    Err(EngineError::Internal(format!("cannot start the search thread: {}", e)))
+                }
             }
         }
     }
