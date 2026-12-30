@@ -37,7 +37,7 @@ def load_training(path, source=None):
     if keys(training) & set(data['excluded_all_16_bench_keys']):
         raise ValueError('Training overlaps bench')
     if source is not None:
-        source_text = (source / 'src/uci_bench.rs').read_text()
+        source_text = (source / 'src/mvm_test_fens.rs').read_text()
         match = re.search(r'const BENCH_FENS:\s*\[&str;\s*(\d+)\]\s*=\s*\[(.*?)\];', source_text, re.S)
         if match is None:
             raise ValueError('Cannot parse current BENCH_FENS; review exclusions before profiling')
