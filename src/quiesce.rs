@@ -185,7 +185,11 @@ pub fn quiesce_c960<const C960: bool>(
             let noise_max = search_state.eval_noise;
             e += (noise_bits % (2 * noise_max + 1)) - noise_max;
         }
-        e
+        if !in_check && search_state.correction.enabled() && search_state.correction.qsearch {
+            crate::correction::corrected(e, search_state.correction.value(position))
+        } else {
+            e
+        }
     };
 
     // Depth cap terminates evasion chains; otherwise stand-pat is only a

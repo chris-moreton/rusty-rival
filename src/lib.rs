@@ -13,6 +13,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod bitboards;
 pub mod book;
 mod book_keys;
+pub mod correction;
 #[cfg(feature = "uci")]
 pub mod datagen;
 pub mod engine_constants;

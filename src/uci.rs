@@ -351,7 +351,7 @@ pub fn run_command(
         "go" => cmd_go(uci_state, search_state, search_handle, parts),
         "stop" => cmd_stop(search_state, search_handle),
         "ponderhit" => cmd_ponderhit(search_handle),
-        "setoption" => cmd_setoption(parts, search_state, uci_state),
+        "setoption" => cmd_setoption(parts, search_state, uci_state, search_handle),
         "register" => cmd_register(),
         "ucinewgame" => cmd_ucinewgame(uci_state, search_state, search_handle),
         "debug" => cmd_debug(uci_state, parts),
@@ -1258,6 +1258,8 @@ option name UCI_AnalyseMode type check default false
 option name UCI_LimitStrength type check default false
 option name UCI_Elo type spin default 1600 min 400 max 2800
 option name Rival_LimitParams type string default auto
+option name CorrectionMode type combo default all var off var pawn var all
+option name CorrectionQsearch type check default true
 option name Rival_LimitSeed type spin default 0 min 0 max 2147483647
 {}uciok",
         env!("CARGO_PKG_VERSION"),
@@ -1289,12 +1291,54 @@ fn cmd_perft(depth: u8, uci_state: &UciState) -> Either<String, Option<String>> 
     Right(None)
 }
 
-fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &mut UciState) -> Either<String, Option<String>> {
+fn cmd_setoption(
+    parts: Vec<&str>,
+    search_state: &mut SearchState,
+    uci_state: &mut UciState,
+    search_handle: &mut Option<SearchHandle>,
+) -> Either<String, Option<String>> {
     if parts.len() < 3 || parts[1] != "name" {
         Left("usage: setoption name <name> [value <value>]".parse().unwrap())
     } else {
         let option = parts[2].to_lowercase();
         match option.as_str() {
+            "correctionmode" | "correctionqsearch" => {
+                use crate::correction::Mode;
+                if parts.len() != 5 || parts[3] != "value" {
+                    return Left("usage: setoption name CorrectionMode/CorrectionQsearch value <value>".into());
+                }
+                let mut mode = search_state.correction.mode;
+                let mut q = search_state.correction.qsearch;
+                if option == "correctionmode" {
+                    mode = match parts[4] {
+                        "off" => Mode::Off,
+                        "pawn" => Mode::Pawn,
+                        "all" => Mode::All,
+                        _ => return Left("CorrectionMode: off, pawn or all".into()),
+                    };
+                } else {
+                    q = match parts[4] {
+                        "true" => true,
+                        "false" => false,
+                        _ => return Left("CorrectionQsearch: true or false".into()),
+                    };
+                }
+                // Helpers of a finished depth-limited search can still be running.
+                // Join them before the shared table is cleared, as ucinewgame
+                // does, so none writes a bound made under the old setting.
+                if mode != search_state.correction.mode || q != search_state.correction.qsearch {
+                    if let Some(handle) = search_handle.take() {
+                        handle.stop_and_wait(search_state);
+                    }
+                }
+                if search_state.correction.configure(mode, q) {
+                    search_state.hash_table.clear();
+                    clear_history_table(search_state);
+                    clear_countermoves(search_state);
+                    clear_killers(search_state);
+                }
+                Right(None)
+            }
             "hash" => {
                 if parts.len() == 5 && parts[3] == "value" {
                     match parts[4].parse::<usize>() {
