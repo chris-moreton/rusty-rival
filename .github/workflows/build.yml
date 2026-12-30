@@ -101,6 +101,46 @@ jobs:
           done
           exit $status
 
+  wasm:
+    name: WebAssembly module (builds, plays a game in Node, same moves as native)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: 1.98.1
+          targets: wasm32-wasip1
+      - name: No desktop-only or GPL third-party crates in the module
+        run: |
+          cargo tree -p rusty-rival-wasm -e normal --prefix none | tee tree.txt
+          if grep -E '^(shakmaty|shakmaty-syzygy|rustyline|mimalloc|ansi_term|rayon|regex|zstd|rand) ' tree.txt; then
+            echo "desktop-only crate in the WebAssembly build"; exit 1
+          fi
+      - name: Host tests of the command interface
+        env:
+          RUST_MIN_STACK: 67108864
+        run: cargo test --release -p rusty-rival-wasm
+      - name: Build the module
+        run: wasm/scripts/build.sh
+      - name: A game in Node, and the same moves as the native engine
+        run: |
+          node --version
+          node wasm/tests/node/smoke.mjs target/wasm32-wasip1/release/rusty_rival_wasm.wasm | tee node.txt
+          cargo run --release -p rusty-rival-wasm --example level_game | tee native.txt
+          [ -n "$(grep '^moves: ' native.txt)" ]
+          [ "$(grep '^moves: ' node.txt)" = "$(grep '^moves: ' native.txt)" ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rusty-rival-wasm
+          path: |
+            target/wasm32-wasip1/release/rusty_rival_wasm.wasm
+            wasm/js/rusty-rival.mjs
+          if-no-files-found: error
+
   epd-regression:
     name: EPD regression (bratko-kopec + wac at 100k nodes)
     runs-on: ubuntu-latest

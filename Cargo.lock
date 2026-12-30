@@ -1087,6 +1087,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty-rival-wasm"
+version = "0.1.0"
+dependencies = [
+ "rusty-rival",
+ "rusty-rival-mobile",
+]
+
+[[package]]
 name = "rustyline"
 version = "12.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
