@@ -45,7 +45,7 @@ The commands and their answers are listed at the top of `src/lib.rs`.
 - **One engine per module instance**, with a 16 MiB hash, the size the levels are calibrated at.
 - A panic inside the engine traps the module (`wasm32-wasip1` builds with `panic = "abort"`, so the mobile
   crate's `catch_unwind` catches nothing and no `internal` error comes back). Load a new instance to go on.
-- For Rust callers of the mobile crate on this target: `start_search_with` calls `on_done` before it returns,
+- For Rust callers of the mobile crate on this target: `start_search_with_callback` calls `on_done` before it returns,
   not later from a worker thread as on native.
 - Pass the game's start FEN and all its moves with every position command, as with the app API: earlier
   positions count for repetition.

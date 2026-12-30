@@ -1,8 +1,6 @@
 //! Standard algebraic notation for a move, from what the app API gives: the
-//! position's FEN, its legal moves in UCI notation, and the state after the
-//! move. Orthodox chess only (castling written `e1g1`).
-
-use rusty_rival_mobile::GameState;
+//! position's FEN, its legal moves in UCI notation, and whether the move gives
+//! check or mate. Orthodox chess only (castling written `e1g1`).
 
 /// The piece letter on `square` (0 = a8 .. 63 = h1 in FEN order), if any.
 fn piece_at(placement: &str, square: usize) -> Option<char> {
@@ -34,9 +32,9 @@ fn square_index(name: &str) -> Option<usize> {
     Some((b'8' - b[1]) as usize * 8 + (b[0] - b'a') as usize)
 }
 
-/// The SAN of `mv`, a legal move of the position `fen`. `after` is the state
-/// of the position the move leads to, for the `+` or `#`.
-pub fn san(fen: &str, legal: &[String], mv: &str, after: GameState) -> Option<String> {
+/// The SAN of `mv`, a legal move of the position `fen`. `check` and `mate`
+/// say what the move does to the other king.
+pub fn san(fen: &str, legal: &[String], mv: &str, check: bool, mate: bool) -> Option<String> {
     if !mv.is_ascii() || mv.len() < 4 {
         return None;
     }
@@ -93,10 +91,10 @@ pub fn san(fen: &str, legal: &[String], mv: &str, after: GameState) -> Option<St
         }
         text.push_str(to);
     }
-    match after {
-        GameState::Checkmate => text.push('#'),
-        GameState::Check => text.push('+'),
-        _ => {}
+    if mate {
+        text.push('#');
+    } else if check {
+        text.push('+');
     }
     Some(text)
 }

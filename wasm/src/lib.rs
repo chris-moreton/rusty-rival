@@ -185,7 +185,12 @@ fn run(input: &str) -> Result<Lines, EngineError> {
             with_engine(|engine| {
                 let from = engine.inspect_position(fen, before, false)?;
                 let after = engine.inspect_position(fen, &moves, false)?;
-                let text = san::san(&from.fen, &from.legal_moves, last, after.state).ok_or_else(|| bad("cannot write the move"))?;
+                // The state names one thing only, and a draw (fifty moves, repetition) comes before check there, so
+                // whether the move gives check is read from the position itself.
+                let position = rusty_rival::fen::get_position(&after.fen);
+                let check = rusty_rival::moves::is_check(&position, position.mover);
+                let mate = after.state == rusty_rival_mobile::GameState::Checkmate;
+                let text = san::san(&from.fen, &from.legal_moves, last, check, mate).ok_or_else(|| bad("cannot write the move"))?;
                 Ok(vec![("san", text), ("state", state_name(after.state).to_string())])
             })
         }

@@ -67,6 +67,10 @@ fn san_is_written_for_every_kind_of_move() {
     assert_eq!(san(START, "g1f3"), "Nf3");
     assert_eq!(san(START, "e2e4 d7d5 e4d5"), "exd5");
     assert_eq!(san(START, "f2f3 e7e5 g2g4 d8h4"), "Qh4#");
+    // A check that also completes the fifty-move count, or a third repetition, is still written with its sign.
+    assert_eq!(command("san\n4k3/8/8/8/8/8/8/R3K3 w - - 99 1\na1a8"), "ok\nsan=Ra8+\nstate=fifty");
+    let repeated = command("san\n4k3/8/8/8/8/8/8/R3K3 w - - 0 1\na1a8 e8e7 a8a1 e7e8 a1a8 e8e7 a8a1 e7e8 a1a8");
+    assert_eq!(repeated, "ok\nsan=Ra8+\nstate=threefold");
     assert_eq!(san(START, "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1"), "O-O");
     // King-takes-rook spelling of the same castle.
     assert_eq!(san(START, "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1h1"), "O-O");
