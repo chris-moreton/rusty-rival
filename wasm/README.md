@@ -40,9 +40,13 @@ The commands and their answers are listed at the top of `src/lib.rs`.
 
 - **One thread.** A search blocks until it ends and nothing can stop it. At a strength level that is a few
   milliseconds (a level is a node budget of at most 8,000 nodes, not a time), so levels play the same on any
-  device. At full strength the search runs for the move time. Keep the module in a Web Worker.
+  device. At full strength the search runs for the move time. **In a browser, always run the module in a Web
+  Worker, never on the main thread**: the page is frozen for as long as a search runs.
 - **One engine per module instance**, with a 16 MiB hash, the size the levels are calibrated at.
-- A panic inside the engine traps the module. Load a new instance to go on.
+- A panic inside the engine traps the module (`wasm32-wasip1` builds with `panic = "abort"`, so the mobile
+  crate's `catch_unwind` catches nothing and no `internal` error comes back). Load a new instance to go on.
+- For Rust callers of the mobile crate on this target: `start_search_with` calls `on_done` before it returns,
+  not later from a worker thread as on native.
 - Pass the game's start FEN and all its moves with every position command, as with the app API: earlier
   positions count for repetition.
 

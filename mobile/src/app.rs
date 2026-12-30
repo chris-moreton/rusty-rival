@@ -605,6 +605,12 @@ impl RivalEngine {
         // the request returned is already done. The engine lock is released
         // first, because publishing the result takes it. A stop cannot arrive
         // while the search runs, so a request is never `Stopped`.
+        // Two differences from native that callers must know: `on_done`
+        // runs inside this call, before `start` returns (the lock is free
+        // and `active` is cleared by then, so a callback that starts the
+        // next search simply recurses); and the target builds with
+        // `panic = "abort"`, so the `catch_unwind` in `work` catches nothing
+        // and a panic traps the module instead of returning `Internal`.
         #[cfg(target_family = "wasm")]
         {
             inner.active = Some(job.clone());

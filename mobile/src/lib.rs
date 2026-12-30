@@ -334,7 +334,9 @@ fn check_limits(limits: &SearchLimits) -> Result<(), EngineError> {
 
 /// Runs `f` on a new thread with the search stack and waits for it (on
 /// WebAssembly: on the calling thread). A panic in `f` becomes
-/// `EngineError::Internal`.
+/// `EngineError::Internal`, except on WebAssembly: `wasm32-wasip1` builds
+/// with `panic = "abort"`, so `catch_unwind` catches nothing there and a
+/// panic traps the module instance. The host must load a new instance.
 fn on_engine_thread<'a, T: Send + 'a>(f: impl FnOnce() -> T + Send + 'a) -> Result<T, EngineError> {
     // WebAssembly has no threads here: run on the calling thread, whose stack
     // the module is linked with at search size.
