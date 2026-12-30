@@ -84,7 +84,7 @@ def valid_fen(fen):
 
 
 def sample_fens(root):
-    source = (root / 'src/uci_bench.rs').read_text().split('const BENCH_FENS:')[1].split('];', 1)[0]
+    source = (root / 'src/mvm_test_fens.rs').read_text().split('const BENCH_FENS:')[1].split('];', 1)[0]
     fens, seen = [], set()
     for fen in re.findall(r'"([^"]+)"', source):
         key = ' '.join(fen.split()[:4])

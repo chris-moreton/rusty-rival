@@ -97,7 +97,7 @@ class BuilderTests(unittest.TestCase):
   data=json.loads((Path(__file__).parent/'pgo/positions.json').read_text())
   with tempfile.TemporaryDirectory() as tmp:
    root=Path(tmp);(root/'src').mkdir();p=root/'positions.json';p.write_text(json.dumps(data))
-   (root/'src/uci_bench.rs').write_text('const BENCH_FENS: [&str; 1] = ["'+data['training'][0]['fen']+'"];')
+   (root/'src/mvm_test_fens.rs').write_text('const BENCH_FENS: [&str; 1] = ["'+data['training'][0]['fen']+'"];')
    with self.assertRaisesRegex(ValueError,'CURRENT source bench'):build.load_training(p,root)
  def test_runner_must_support_avx2_and_f16c(self):
   flags='avx avx2 bmi1 bmi2 fma movbe f16c xsave pni ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm abm'
