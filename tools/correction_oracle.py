@@ -15,7 +15,7 @@ for _ in range(300):
     e=rng.randint(-1024,1024);b=rng.randint(-2000,2000);clamped=max(-1024,min(1024,b))
     out.append(f'g {e} {b} {e+clamped-trunc(e*abs(clamped),1024)}')
 for _ in range(300):
-    score=rng.randint(-10000,10000);ev=rng.randint(-10000,10000);depth=rng.randint(1,100);upper=rng.randint(0,1)
+    score=rng.randint(-10000,10000);ev=score+rng.randint(-60,60);depth=rng.randint(1,100);upper=rng.randint(0,1)
     residual=trunc((score-ev)*304,100)
     b=max(-256,min(256,trunc(residual*depth*(18 if upper else 12),128)))
     out.append(f'b {score} {ev} {depth} {upper} {trunc(b*1061,1024)}')

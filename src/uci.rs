@@ -351,7 +351,7 @@ pub fn run_command(
         "go" => cmd_go(uci_state, search_state, search_handle, parts),
         "stop" => cmd_stop(search_state, search_handle),
         "ponderhit" => cmd_ponderhit(search_handle),
-        "setoption" => cmd_setoption(parts, search_state, uci_state),
+        "setoption" => cmd_setoption(parts, search_state, uci_state, search_handle),
         "register" => cmd_register(),
         "ucinewgame" => cmd_ucinewgame(uci_state, search_state, search_handle),
         "debug" => cmd_debug(uci_state, parts),
@@ -1291,7 +1291,12 @@ fn cmd_perft(depth: u8, uci_state: &UciState) -> Either<String, Option<String>> 
     Right(None)
 }
 
-fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &mut UciState) -> Either<String, Option<String>> {
+fn cmd_setoption(
+    parts: Vec<&str>,
+    search_state: &mut SearchState,
+    uci_state: &mut UciState,
+    search_handle: &mut Option<SearchHandle>,
+) -> Either<String, Option<String>> {
     if parts.len() < 3 || parts[1] != "name" {
         Left("usage: setoption name <name> [value <value>]".parse().unwrap())
     } else {
@@ -1317,6 +1322,14 @@ fn cmd_setoption(parts: Vec<&str>, search_state: &mut SearchState, uci_state: &m
                         "false" => false,
                         _ => return Left("CorrectionQsearch: true or false".into()),
                     };
+                }
+                // Helpers of a finished depth-limited search can still be running.
+                // Join them before the shared table is cleared, as ucinewgame
+                // does, so none writes a bound made under the old setting.
+                if mode != search_state.correction.mode || q != search_state.correction.qsearch {
+                    if let Some(handle) = search_handle.take() {
+                        handle.stop_and_wait(search_state);
+                    }
                 }
                 if search_state.correction.configure(mode, q) {
                     search_state.hash_table.clear();
