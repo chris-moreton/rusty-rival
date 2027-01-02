@@ -3,20 +3,13 @@
 //!        ... -- --embedded < fens.txt   (the net built into the engine)
 //!        ... -- --scale                 (prints the output scale QB of this build)
 //! Prints one line per FEN: cp, then the sorted features of each perspective.
-#[cfg(feature = "legacy-net")]
-fn main() {
-    eprintln!("kb4_parity needs the king-bucket net: build without the legacy-net feature");
-    std::process::exit(2);
-}
+use rusty_rival::{
+    fen::get_position,
+    nnue::{debug_features, Accumulator, NnueNetwork},
+};
+use std::io::{self, BufRead};
 
-#[cfg(not(feature = "legacy-net"))]
 fn main() {
-    use rusty_rival::{
-        fen::get_position,
-        nnue::{debug_features, Accumulator, NnueNetwork},
-    };
-    use std::io::{self, BufRead};
-
     let path = std::env::args().nth(1).expect("usage: kb4_parity NET.bin < fens");
     if path == "--scale" {
         println!("{}", rusty_rival::nnue::OUTPUT_SCALE);

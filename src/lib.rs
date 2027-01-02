@@ -29,10 +29,6 @@ pub mod move_constants;
 pub mod move_scores;
 pub mod moves;
 pub mod mvm_test_fens;
-#[cfg(feature = "legacy-net")]
-pub mod nnue;
-#[cfg(not(feature = "legacy-net"))]
-#[path = "nnue_kb4.rs"]
 pub mod nnue;
 pub mod perft;
 pub mod piece_square_tables;

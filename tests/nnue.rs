@@ -1,4 +1,3 @@
-#![cfg(feature = "legacy-net")]
 // NET-1445: explicit scale for this diagnostic build, fixed before testing.
 const TEST_EVAL_SCALE: i32 = 575;
 
@@ -174,28 +173,30 @@ fn debug_knight_eval() {
     println!("Rook e4 delta from kings: {}", rook_eval - kings_eval);
 }
 
-/// Golden values for the NET-1445 network at runtime scale 575.
+/// Golden values for the NET-2213 king-bucket network (kb4-512-600, output
+/// scale 256) at runtime scale 575.
 /// Expectations come from an independent integer reference, then are checked
 /// against the engine. Inference-only changes must preserve these values.
 #[test]
-fn nnue_golden_values_match_net1445() {
+fn nnue_golden_values_match_net2213() {
     let net = NnueNetwork::embedded();
     let mut acc = Accumulator::new();
 
-    // Independently calculated from the quantised bytes using integer Chess768
-    // features, SCReLU, bucket-major L1 and scale 575 (NET-1445).
-    // See docs/net1445-v1.0.70.md. Both side-to-move perspectives are covered.
-    // Bare kings score 104 here; the search adjudicates insufficient material
+    // Independently calculated from the quantised bytes with a separate
+    // integer model (king-bucket features, SCReLU, bucket-major L1, output
+    // scale 256, runtime scale 575). See docs/net2213-kb4.md. Both
+    // side-to-move perspectives are covered.
+    // Bare kings score -54 here; the search adjudicates insufficient material
     // before consulting this raw network value. This is not an endgame oracle.
     let golden: &[(i32, &str)] = &[
-        (75, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
-        (-109, "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"),
-        (105, "8/2p5/3p4/KP5r/1R3pPk/8/4P3/8 b - g3 0 1"),
-        (-9, "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N w - - 0 1"),
-        (765, "4r1k1/5bpp/2p5/3pr3/8/1B3pPq/PPR2P2/2R2QK1 b - - 0 1"),
-        (537, "4k3/8/8/8/8/8/8/3QK3 w - - 0 1"),
-        (104, "8/8/8/4k3/8/8/4K3/8 w - - 0 1"),
-        (-10, "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1"),
+        (54, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
+        (-12, "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"),
+        (-56, "8/2p5/3p4/KP5r/1R3pPk/8/4P3/8 b - g3 0 1"),
+        (235, "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N w - - 0 1"),
+        (756, "4r1k1/5bpp/2p5/3pr3/8/1B3pPq/PPR2P2/2R2QK1 b - - 0 1"),
+        (620, "4k3/8/8/8/8/8/8/3QK3 w - - 0 1"),
+        (-54, "8/8/8/4k3/8/8/4K3/8 w - - 0 1"),
+        (-20, "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1"),
     ];
 
     let mut actuals = Vec::with_capacity(golden.len());
@@ -280,7 +281,7 @@ fn incremental_accumulator_matches_full_recompute() {
 // Output buckets (NET-321)
 // =============================================================================
 
-use rusty_rival::nnue::{output_bucket, HIDDEN_SIZE, INPUT_SIZE, NUM_OUTPUT_BUCKETS};
+use rusty_rival::nnue::{output_bucket, HIDDEN_SIZE, INPUT_SIZE, NUM_OUTPUT_BUCKETS, OUTPUT_SCALE};
 
 /// The bucket formula must match bullet's `MaterialCount<N>` exactly:
 /// `(occ.count_ones() - 2) / 32usize.div_ceil(N)`. If it drifts, the engine
@@ -311,12 +312,12 @@ fn output_bucket_matches_bullet_material_count() {
 }
 
 /// Build a synthetic 8-bucket net whose only non-zero values are the per-bucket
-/// biases, chosen so bucket k evaluates to exactly (k+1)*100 centipawns.
+/// biases, chosen so every bucket evaluates to a different value.
 ///
 /// With all L0 weights and biases zero, every accumulator entry is 0, so both
 /// SCReLU terms vanish and the output reduces to the bucket's bias alone:
-///   eval = bias * EVAL_SCALE / (QA*QB) = bias * 400 / 16320
-/// Setting bias_k = 4080*(k+1) gives eval = 100*(k+1).
+///   eval = bias * EVAL_SCALE / (QA*QB) = 4080*(k+1) * 575 / (255*256)
+/// which is 35, 71, 107, ... for buckets 0, 1, 2, ...
 fn synthetic_bucketed_net() -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     let mut push = |v: i16| out.extend_from_slice(&v.to_le_bytes());
@@ -371,58 +372,11 @@ fn bucketed_net_selects_the_right_bucket() {
         let eval = net.evaluate(&acc, pos.mover, pieces) as i32;
 
         let bucket = output_bucket(pieces);
-        let expected = 4080 * (bucket as i32 + 1) * TEST_EVAL_SCALE / (255 * 64);
+        let expected = 4080 * (bucket as i32 + 1) * TEST_EVAL_SCALE / (255 * OUTPUT_SCALE);
         assert_eq!(
             eval, expected,
             "{} ({} pieces) should hit bucket {} and eval {}, got {}",
             fen, pieces, bucket, expected, eval
-        );
-    }
-}
-
-/// A single-bucket (legacy) net must be replicated across all buckets, so its
-/// evaluation is independent of piece count and identical to the pre-bucket
-/// implementation.
-///
-/// The legacy net is loaded explicitly rather than via `embedded()`, because
-/// the embedded net is now the bucketed one — reading it here would test the
-/// opposite property. Keeping this guard matters: the loader still accepts
-/// single-bucket nets, which is the escape hatch if the bucketed net loses its
-/// A/B match and we need to revert with a one-line change.
-#[test]
-fn single_bucket_net_is_piece_count_independent() {
-    // Synthesised at the current HIDDEN_SIZE rather than read from
-    // nets/rival-256x2.bin. That file is 256-wide, so once HIDDEN_SIZE became
-    // 512 loading it ran off the end of the buffer - the loader cannot tell
-    // 256 from 512. Synthesising keeps this guard meaningful at any width.
-    let mut bytes: Vec<u8> = Vec::new();
-    let mut push = |v: i16| bytes.extend_from_slice(&v.to_le_bytes());
-    for i in 0..(INPUT_SIZE * HIDDEN_SIZE) {
-        push((i % 7) as i16 - 3); // arbitrary but non-uniform
-    }
-    for _ in 0..HIDDEN_SIZE {
-        push(1);
-    }
-    for i in 0..(2 * HIDDEN_SIZE) {
-        push((i % 5) as i16 - 2);
-    }
-    push(64); // single L1 bias
-    let net = NnueNetwork::from_bytes(&bytes);
-    let mut acc = Accumulator::new();
-
-    // Same position evaluated while claiming wildly different piece counts.
-    // With a single-bucket net every bucket holds the same weights, so the
-    // result must not move.
-    let pos = get_position("4k3/8/8/8/8/8/8/3QK3 w - - 0 1");
-    acc.compute(&net, &pos);
-
-    let baseline = net.evaluate(&acc, pos.mover, piece_count(&pos));
-    for claimed in [2u32, 7, 15, 23, 32] {
-        assert_eq!(
-            net.evaluate(&acc, pos.mover, claimed),
-            baseline,
-            "single-bucket net changed with claimed piece count {}",
-            claimed
         );
     }
 }
@@ -439,17 +393,20 @@ fn nnue_output_scaling_uses_i64() {
     for _ in 0..HIDDEN_SIZE {
         push(255);
     }
-    for _ in 0..(2 * HIDDEN_SIZE) {
-        push(100);
+    for _ in 0..(NUM_OUTPUT_BUCKETS * 2 * HIDDEN_SIZE) {
+        push(400);
     }
-    push(0);
+    for _ in 0..NUM_OUTPUT_BUCKETS {
+        push(0);
+    }
 
     let net = NnueNetwork::from_bytes(&bytes);
     let pos = get_position("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
     let mut acc = Accumulator::new();
     acc.compute(&net, &pos);
 
-    // 2 * 512 * 255 * 100 * 400 / (255 * 64) = 640_000.
+    // Output sum 2 * 512 * 255 * 400 = 104,448,000; times 575 it is 6.0e10,
+    // beyond i32. Divided by 255 * 256 it is 1600 * 575 = 920,000.
     assert_eq!(net.evaluate(&acc, WHITE, piece_count(&pos)), 1600 * TEST_EVAL_SCALE);
 }
 

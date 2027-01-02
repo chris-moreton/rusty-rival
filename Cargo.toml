@@ -45,10 +45,6 @@ uci = ["dep:either", "dep:regex", "dep:ansi_term", "dep:zstd", "dep:rand"]
 # Syzygy tablebases. Without it src/tablebase_stub.rs stands in: no tables are
 # ever available and every lookup answers "no move".
 tablebase = ["dep:shakmaty", "dep:shakmaty-syzygy"]
-# The v1.0.85 network (src/nnue.rs, 768 inputs) in place of the king-bucket
-# network (src/nnue_kb4.rs) that every build now uses. For comparison builds
-# only; never enabled in release builds.
-legacy-net = []
 # Expensive, behaviour-neutral search-width counters for NET-1155. Production
 # builds deliberately omit their hot-path bookkeeping.
 search-width-diagnostics = []

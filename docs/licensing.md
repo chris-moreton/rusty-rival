@@ -78,7 +78,7 @@ front end also uses `rustyline`, `ansi_term`, `rayon`, `mimalloc`, `num-format`,
 ## Bundled data
 
 - **NNUE network.** `nets/rival-kb4-512x2-ob8-qb256-net2213.bin` (SHA-256 `2ba3514a…c8a8`), embedded
-  by `src/nnue_kb4.rs` and checked by `build.rs`. It was trained in NET-2213 (`docs/net2213-kb4.md`)
+  by `src/nnue.rs` and checked by `build.rs`. It was trained in NET-2213 (`docs/net2213-kb4.md`)
   with the trainer bullet (MIT, not part of the engine) on Rival's own NET-1445 corpus (the run's
   manifest records 512M records; `docs/net1445-v1.0.70.md` gives 512,363,260 for that corpus). Those
   positions come from games Stockfish 17.1 played against itself after 8 random opening plies, each labelled with Stockfish 17.1's depth-9 score and the game

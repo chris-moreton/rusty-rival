@@ -5,7 +5,7 @@
 //! the same size loads without error and evaluates every position wrongly, so
 //! the file's SHA-256 is checked here, before anything is compiled. Keep the
 //! name and hash equal to `EMBEDDED_NET` and `EMBEDDED_NET_SHA256` in
-//! `src/nnue_kb4.rs`; the test `embedded_net_is_the_pinned_file` checks the
+//! `src/nnue.rs`; the test `embedded_net_is_the_pinned_file` checks the
 //! two agree.
 use std::{env, fs, path::Path, process};
 
@@ -15,10 +15,6 @@ const NET_SHA256: &str = "2ba3514ad860a42e62d0f6f5bb2d23820ea750c88117d508099598
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={NET_FILE}");
-    // The v1.0.85 comparison build embeds a different file and does not read this one.
-    if env::var_os("CARGO_FEATURE_LEGACY_NET").is_some() {
-        return;
-    }
     let path = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join(NET_FILE);
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
