@@ -17,7 +17,7 @@ rustup target add wasm32-wasip1          # once, for the pinned toolchain
 wasm/scripts/build.sh                    # target/wasm32-wasip1/release/rusty_rival_wasm.wasm
 ```
 
-About 6 MB, about 0.7 MB with Brotli. The flags are in `.cargo/config.toml`: a 16 MiB stack (the search is
+About 8.4 MB, about 1.8 MB with Brotli (the embedded network is 3.2 MB and compresses little). The flags are in `.cargo/config.toml`: a 16 MiB stack (the search is
 recursive and runs on the caller's stack) and SIMD128, which lets LLVM vectorise the NNUE loops.
 
 The target is `wasm32-wasip1` rather than `wasm32-unknown-unknown` because the engine reads the clock

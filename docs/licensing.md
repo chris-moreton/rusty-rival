@@ -77,11 +77,12 @@ front end also uses `rustyline`, `ansi_term`, `rayon`, `mimalloc`, `num-format`,
 
 ## Bundled data
 
-- **NNUE network.** `nets/rival-512x2-ob8-corrected-net1095.bin` (SHA-256 `efb2a47d…e743c`), embedded
-  by `src/nnue.rs`. It was trained in NET-1445 (`docs/net1445-v1.0.70.md`) with the trainer bullet
-  (MIT, not part of the engine) on 512,363,260 positions. Those positions come from games Stockfish
-  17.1 played against itself after 8 random opening plies, each labelled with Stockfish 17.1's depth-9
-  score and the game result. Generator: `scripts/launch-datagen-sf.sh` in `chess-compete`. The other
-  files in `nets/` are not embedded.
+- **NNUE network.** `nets/rival-kb4-512x2-ob8-qb256-net2213.bin` (SHA-256 `2ba3514a…c8a8`), embedded
+  by `src/nnue.rs` and checked by `build.rs`. It was trained in NET-2213 (`docs/net2213-kb4.md`)
+  with the trainer bullet (MIT, not part of the engine) on Rival's own NET-1445 corpus (the run's
+  manifest records 512M records; `docs/net1445-v1.0.70.md` gives 512,363,260 for that corpus). Those
+  positions come from games Stockfish 17.1 played against itself after 8 random opening plies, each labelled with Stockfish 17.1's depth-9 score and the game
+  result. Generator: `scripts/launch-datagen-sf.sh` in `chess-compete`. The other files in `nets/`
+  are not embedded.
 - **Opening book** (added by NET-2201). `rival-book.bin` (SHA-256 `b2b54e77…de3fa`), built from the
   Lichess open database, which Lichess publishes under CC0. Build details are in `tools/book/README.md`.

@@ -25,7 +25,11 @@ fn completed_root_bound_survives_an_interrupted_retry_without_replacing_exact_st
     // NET-2213 all + qsearch: the same strict predicate holds at 70k and
     // 80k on a 10k-step probe (60k and 90k fail); use the 75k midpoint.
     // All assertions below are unchanged; depth now advances from 10 to 11.
-    state.nodes_limit = 75_000;
+    // NET-2213 king-bucket net: the same strict predicate holds from 215k to
+    // 230k on a 5k-step probe (210k and 235k fail; a 10k-step probe of
+    // 20k..400k passes nowhere else); use the 222.5k midpoint. Assertions
+    // unchanged; depth now advances from 11 to 12.
+    state.nodes_limit = 222_500;
     state.end_time = Instant::now() + Duration::from_secs(120);
     let mv = iterative_deepening(&mut get_position(FEN), 100, &mut state, 1);
     assert_eq!(algebraic_move_from_move(mv), "c4b3");
