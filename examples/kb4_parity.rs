@@ -1,20 +1,32 @@
-//! Parity dump for the experimental king-bucket net (NET-2174).
-//! Usage: kb4_parity NET.bin < fens.txt
-//!        kb4_parity --scale        (prints the output scale QB of this build)
+//! Parity dump for the king-bucket net (NET-2174, NET-2213).
+//! Usage: cargo run --release --example kb4_parity -- NET.bin < fens.txt
+//!        ... -- --embedded < fens.txt   (the net built into the engine)
+//!        ... -- --scale                 (prints the output scale QB of this build)
 //! Prints one line per FEN: cp, then the sorted features of each perspective.
-use rusty_rival::{
-    fen::get_position,
-    nnue::{debug_features, Accumulator, NnueNetwork},
-};
-use std::io::{self, BufRead};
-
+#[cfg(feature = "legacy-net")]
 fn main() {
+    eprintln!("kb4_parity needs the king-bucket net: build without the legacy-net feature");
+    std::process::exit(2);
+}
+
+#[cfg(not(feature = "legacy-net"))]
+fn main() {
+    use rusty_rival::{
+        fen::get_position,
+        nnue::{debug_features, Accumulator, NnueNetwork},
+    };
+    use std::io::{self, BufRead};
+
     let path = std::env::args().nth(1).expect("usage: kb4_parity NET.bin < fens");
     if path == "--scale" {
         println!("{}", rusty_rival::nnue::OUTPUT_SCALE);
         return;
     }
-    let net = NnueNetwork::from_bytes(&std::fs::read(path).expect("read net"));
+    let net = if path == "--embedded" {
+        NnueNetwork::embedded()
+    } else {
+        NnueNetwork::from_bytes(&std::fs::read(path).expect("read net"))
+    };
     for line in io::stdin().lock().lines() {
         let fen = line.unwrap();
         if fen.trim().is_empty() {

@@ -585,17 +585,22 @@ fn uci_chess960_option_and_notation() {
         ),
         Right(None)
     );
-    assert_eq!(
-        run_command_test(&mut uci_state, &mut search_state, "go depth 1 searchmoves e1g1"),
-        Right(Some("bestmove e1g1".to_string()))
+    // Only the castle's spelling is under test. Whether a depth-1 search also
+    // has a reply to offer as a ponder move depends on the evaluation (the
+    // NET-2213 king-bucket net prints one here), so that part is not pinned.
+    let standard_castle = run_command_test(&mut uci_state, &mut search_state, "go depth 1 searchmoves e1g1");
+    assert!(
+        matches!(&standard_castle, Right(Some(line)) if line == "bestmove e1g1" || line.starts_with("bestmove e1g1 ponder ")),
+        "{standard_castle:?}"
     );
     assert_eq!(
         run_command_test(&mut uci_state, &mut search_state, "setoption name UCI_Chess960 value true"),
         Right(None)
     );
-    assert_eq!(
-        run_command_test(&mut uci_state, &mut search_state, "go depth 1 searchmoves e1g1"),
-        Right(Some("bestmove e1h1".to_string()))
+    let chess960_castle = run_command_test(&mut uci_state, &mut search_state, "go depth 1 searchmoves e1g1");
+    assert!(
+        matches!(&chess960_castle, Right(Some(line)) if line == "bestmove e1h1" || line.starts_with("bestmove e1h1 ponder ")),
+        "{chess960_castle:?}"
     );
 
     // A Chess960 start searches and plays a legal move

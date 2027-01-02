@@ -56,42 +56,19 @@ pub fn output_bucket(piece_count: u32) -> usize {
 const QA: i32 = 255; // L0 weight/bias and accumulator scale
 /// L1 (output) weight scale. The output bias is stored at scale `QA * QB`.
 ///
-/// Set at build time by `RIVAL_KB4_QB`; 64 when unset, which is bullet's
-/// historical export and every kb4 net up to kb4-512-600. It must equal the
-/// scale the net file named by `RIVAL_KB4_NET` was exported with: the file
-/// format carries no scale, so a mismatch loads without error and evaluates
-/// every position too large or too small by the ratio of the two scales.
+/// It must equal the scale the embedded net was exported with: the file format
+/// carries no scale, so a mismatch loads without error and evaluates every
+/// position too large or too small by the ratio of the two scales. The build
+/// script (`build.rs`) refuses to build unless the embedded file has the
+/// SHA-256 in `EMBEDDED_NET_SHA256`, so this constant and the file can only
+/// change together.
 ///
-/// Why it is configurable (NET-2213, 2 January 2027): at 1/64 the rounding of
-/// the output weights alone moved kb4-512-600 by 11.6 cp RMS from the trained
-/// float net, with a fixed offset per material bucket of -15 to +10 cp. The
-/// same checkpoint exported at 1/256 is within 6 cp RMS.
-const QB: i32 = match option_env!("RIVAL_KB4_QB") {
-    Some(text) => parse_output_scale(text),
-    None => 64,
-};
-
-/// Parse `RIVAL_KB4_QB` at compile time: a power of two from 64 to 1024.
-/// Anything else is a compile error, not a silently wrong evaluation.
-const fn parse_output_scale(text: &str) -> i32 {
-    let bytes = text.as_bytes();
-    assert!(
-        !bytes.is_empty() && bytes.len() <= 4,
-        "RIVAL_KB4_QB must be 64, 128, 256, 512 or 1024"
-    );
-    let mut value: i32 = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        assert!(bytes[i].is_ascii_digit(), "RIVAL_KB4_QB must be 64, 128, 256, 512 or 1024");
-        value = value * 10 + (bytes[i] - b'0') as i32;
-        i += 1;
-    }
-    assert!(
-        value >= 64 && value <= 1024 && value & (value - 1) == 0,
-        "RIVAL_KB4_QB must be 64, 128, 256, 512 or 1024"
-    );
-    value
-}
+/// Why 256 and not bullet's historical 64 (NET-2213, 2 January 2027): at 1/64
+/// the rounding of the output weights alone left kb4-512-600 13.53 cp RMS
+/// (max 60.6) from the trained float net over 2,200 fixed positions, with a
+/// fixed offset per material bucket. The same checkpoint exported at 1/256
+/// measures 6.88 cp RMS (max 32.5) on the same positions.
+const QB: i32 = 256;
 
 /// The output scale this binary was built with, for tools and tests.
 pub const OUTPUT_SCALE: i32 = QB;
@@ -99,31 +76,24 @@ const EVAL_SCALE: i32 = 575; // Converts network output to centipawns
 
 /// Embedded network weights (trained with bullet, quantised.bin format).
 ///
-/// NET-1445 full-corpus WDL25 network, seed 198273616, 600 superbatches
-/// over 512,363,260 Stockfish depth-9 records. The historical blanket result
-/// flip is retained; target blend is 25% result and 75% teacher score.
-/// The runtime output scale is 575 (training scale 400).
+/// NET-2213 king-bucket network kb4-512-600: 4 mirrored king buckets x 768
+/// inputs, 512 hidden neurons per perspective, 8 output buckets, 600
+/// superbatches, output weights exported at scale 256 (`QB`). The runtime
+/// output scale is 575 (training scale 400).
 ///
-/// The filename retains its historical net1095 spelling for path compatibility;
-/// its contents are the new NET-1445 network, not net1095. SHA-256:
-/// `efb2a47d2aece73939066679f0445ea3d542ed36faff6a9b4134b62aa50e743c`.
-/// See `docs/net1445-v1.0.70.md` for provenance and qualification limits.
+/// `build.rs` checks the file against `EMBEDDED_NET_SHA256` before anything is
+/// compiled. To change the net, change the file name here and in `build.rs`,
+/// the hash, and `QB` if the export scale differs, in one commit.
 ///
-/// ⚠ **Every other net in `nets/` is incompatible with this build.** They were
-/// all trained against the inverted WDL label that the transposed L1 indexing
-/// in `evaluate()` used to cancel out. Now that the indexing is correct, those
-/// nets evaluate *backwards*: swapping this `include_bytes!` to any of them
-/// yields an engine that plays to lose, and it will pass every structural check
-/// on the way — `check_net`'s sign checks are the only thing that catches it.
-/// They are kept only as a record of the experiments that produced them.
-///
-/// To train a replacement, the corpus must carry a **white-relative** score and
-/// a **white-relative** result. `bulletformat` flips both for black to move; it
-/// does not want side-to-move-relative input, despite what the field order
-/// suggests. The corpus in S3 is not stored that way and needs its result field
-/// flipped first — see NET-400 for the transform and the verification.
-// EXPERIMENTAL (NET-2174): the net is named at build time, never defaulted.
-const EMBEDDED_NET: &[u8] = include_bytes!(env!("RIVAL_KB4_NET"));
+/// A net for this build needs the same input layout, a **white-relative**
+/// score and a **white-relative** result in its corpus (`bulletformat` flips
+/// both for black to move), and an export at scale `QB`. A net that breaks
+/// any of these loads without error and evaluates wrongly; `check_net`'s sign
+/// checks and the parity dump (`kb4_parity`) are what catch it.
+const EMBEDDED_NET: &[u8] = include_bytes!("../nets/rival-kb4-512x2-ob8-qb256-net2213.bin");
+
+/// SHA-256 of the embedded net file, as checked by `build.rs`.
+pub const EMBEDDED_NET_SHA256: &str = "2ba3514ad860a42e62d0f6f5bb2d23820ea750c88117d5080995981e41d7c8a8";
 
 // =============================================================================
 // Network

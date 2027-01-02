@@ -1,4 +1,4 @@
-#![cfg(feature = "kb4")]
+#![cfg(not(feature = "legacy-net"))]
 //! Experimental king-bucket net (NET-2174): the lazy incremental accumulator
 //! chain must equal a from-scratch computation at every node, including when a
 //! king crosses a bucket or mirror boundary, castles, or is driven across the
@@ -90,4 +90,23 @@ fn kb4_incremental_matches_full_recompute() {
     assert!(stats.checked > 100_000);
     assert!(stats.ctx_changes > 1_000);
     assert!(stats.castles_seen > 50);
+}
+
+/// `build.rs` refuses to build on a different net file; this checks that the
+/// file name and hash it enforces are the ones the engine source states.
+#[test]
+fn embedded_net_is_the_pinned_file() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let build = std::fs::read_to_string(format!("{root}/build.rs")).unwrap();
+    let source = std::fs::read_to_string(format!("{root}/src/nnue_kb4.rs")).unwrap();
+    let hash = rusty_rival::nnue::EMBEDDED_NET_SHA256;
+    assert_eq!(hash.len(), 64);
+    assert!(build.contains(&format!("const NET_SHA256: &str = \"{hash}\";")));
+    let name = build
+        .lines()
+        .find_map(|line| line.strip_prefix("const NET_FILE: &str = \""))
+        .and_then(|rest| rest.strip_suffix("\";"))
+        .expect("NET_FILE in build.rs");
+    assert!(source.contains(&format!("include_bytes!(\"../{name}\")")));
+    assert_eq!(rusty_rival::nnue::OUTPUT_SCALE, 256);
 }
