@@ -1,5 +1,6 @@
 //! Parity dump for the experimental king-bucket net (NET-2174).
 //! Usage: kb4_parity NET.bin < fens.txt
+//!        kb4_parity --scale        (prints the output scale QB of this build)
 //! Prints one line per FEN: cp, then the sorted features of each perspective.
 use rusty_rival::{
     fen::get_position,
@@ -9,6 +10,10 @@ use std::io::{self, BufRead};
 
 fn main() {
     let path = std::env::args().nth(1).expect("usage: kb4_parity NET.bin < fens");
+    if path == "--scale" {
+        println!("{}", rusty_rival::nnue::OUTPUT_SCALE);
+        return;
+    }
     let net = NnueNetwork::from_bytes(&std::fs::read(path).expect("read net"));
     for line in io::stdin().lock().lines() {
         let fen = line.unwrap();

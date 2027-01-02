@@ -54,7 +54,47 @@ pub fn output_bucket(piece_count: u32) -> usize {
 
 // Quantization constants (must match training config)
 const QA: i32 = 255; // L0 weight/bias and accumulator scale
-const QB: i32 = 64; // L1 weight scale
+/// L1 (output) weight scale. The output bias is stored at scale `QA * QB`.
+///
+/// Set at build time by `RIVAL_KB4_QB`; 64 when unset, which is bullet's
+/// historical export and every kb4 net up to kb4-512-600. It must equal the
+/// scale the net file named by `RIVAL_KB4_NET` was exported with: the file
+/// format carries no scale, so a mismatch loads without error and evaluates
+/// every position too large or too small by the ratio of the two scales.
+///
+/// Why it is configurable (NET-2213, 2 January 2027): at 1/64 the rounding of
+/// the output weights alone moved kb4-512-600 by 11.6 cp RMS from the trained
+/// float net, with a fixed offset per material bucket of -15 to +10 cp. The
+/// same checkpoint exported at 1/256 is within 6 cp RMS.
+const QB: i32 = match option_env!("RIVAL_KB4_QB") {
+    Some(text) => parse_output_scale(text),
+    None => 64,
+};
+
+/// Parse `RIVAL_KB4_QB` at compile time: a power of two from 64 to 1024.
+/// Anything else is a compile error, not a silently wrong evaluation.
+const fn parse_output_scale(text: &str) -> i32 {
+    let bytes = text.as_bytes();
+    assert!(
+        !bytes.is_empty() && bytes.len() <= 4,
+        "RIVAL_KB4_QB must be 64, 128, 256, 512 or 1024"
+    );
+    let mut value: i32 = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        assert!(bytes[i].is_ascii_digit(), "RIVAL_KB4_QB must be 64, 128, 256, 512 or 1024");
+        value = value * 10 + (bytes[i] - b'0') as i32;
+        i += 1;
+    }
+    assert!(
+        value >= 64 && value <= 1024 && value & (value - 1) == 0,
+        "RIVAL_KB4_QB must be 64, 128, 256, 512 or 1024"
+    );
+    value
+}
+
+/// The output scale this binary was built with, for tools and tests.
+pub const OUTPUT_SCALE: i32 = QB;
 const EVAL_SCALE: i32 = 575; // Converts network output to centipawns
 
 /// Embedded network weights (trained with bullet, quantised.bin format).
