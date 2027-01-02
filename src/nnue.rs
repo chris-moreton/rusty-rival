@@ -53,14 +53,16 @@ const QA: i32 = 255; // L0 weight/bias and accumulator scale
 /// carries no scale, so a mismatch loads without error and evaluates every
 /// position too large or too small by the ratio of the two scales. The build
 /// script (`build.rs`) refuses to build unless the embedded file has the
-/// SHA-256 in `EMBEDDED_NET_SHA256`, so this constant and the file can only
-/// change together.
+/// SHA-256 in `EMBEDDED_NET_SHA256`. That pins the file, not this constant:
+/// change the two together, and rerun the parity dump (`kb4_parity`), whose
+/// scores move by the ratio if they disagree.
 ///
 /// Why 256 and not bullet's historical 64 (NET-2213, 2 January 2027): at 1/64
-/// the rounding of the output weights alone left kb4-512-600 13.53 cp RMS
-/// (max 60.6) from the trained float net over 2,200 fixed positions, with a
-/// fixed offset per material bucket. The same checkpoint exported at 1/256
-/// measures 6.88 cp RMS (max 32.5) on the same positions.
+/// the whole quantised net measured 13.53 cp RMS (max 60.6) from the trained
+/// float net over 2,200 fixed positions, of which the rounding of the output
+/// weights alone accounted for 11.6 cp RMS, with a fixed offset per material
+/// bucket. The same checkpoint exported at 1/256 measures 6.88 cp RMS
+/// (max 32.5) on the same positions.
 const QB: i32 = 256;
 
 /// The output scale this binary was built with, for tools and tests.
